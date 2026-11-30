@@ -61,36 +61,16 @@ def tr(l):
     if l["topics"][0] != TR or len(l["topics"]) != 3: return None
     return ("0x" + l["topics"][1][-40:], "0x" + l["topics"][2][-40:], q(l["data"]) if l["data"] != "0x" else 0)
 sender = tx["from"].lower()
-# --- segment the transaction's logs: debit prefix, main call, credit suffix
-seq = []
-for l in mylogs:
-    t = tr(l) if l["address"].lower() == ftok else None
-    seq.append({"i": q(l["logIndex"]), "address": l["address"].lower(), "transfer": t, "namesPM": l["address"].lower() == PM or any(PM[2:] in x for x in l["topics"][1:])})
-# debit: first log, fee token, from sender. credit: maximal suffix of fee-token transfers whose source equals the debit sink.
-d0 = seq[0]["transfer"] if seq else None
-chk("debit.isFirstLog", bool(d0) and d0[0] == sender, d0)
-sink = d0[1] if d0 else None; debit = d0[2] if d0 else 0
-k = len(seq)
-while k > 1 and seq[k - 1]["transfer"] and seq[k - 1]["transfer"][0] == sink: k -= 1
-credit = seq[k:]; main = seq[1:k]
-res["debit"] = {"logIndex": seq[0]["i"], "from": d0[0], "to": d0[1], "amount": debit} if d0 else None
-res["credit"] = [{"logIndex": c["i"], "from": c["transfer"][0], "to": c["transfer"][1], "amount": c["transfer"][2]} for c in credit]
-res["mainLogs"] = len(main); res["mainLogsNamingPM"] = sum(1 for m in main if m["namesPM"])
-csum = sum(c["transfer"][2] for c in credit)
-chk("credit.sumEqualsDebit", csum == debit and len(credit) >= 1, {"debit": debit, "creditSum": csum, "n": len(credit)})
-chk("credit.refundGoesToSender", any(c["transfer"][1] == sender for c in credit) or res["gasUsed"] == res["gasLimit"])
-chk("debitCredit.neverNamePM", all(PM not in (c["transfer"][0], c["transfer"][1]) for c in credit) and PM not in (d0[0], d0[1]))
-chk("main.containsEveryPMLog", all(not s["namesPM"] for s in [seq[0]] + credit) and res["mainLogsNamingPM"] >= 1, res["mainLogsNamingPM"])
-chk("main.noSinkTransferInside", all(not (m["transfer"] and sink in (m["transfer"][0], m["transfer"][1])) for m in main) if sink != "0x" + "0" * 40 else True)
-# fee arithmetic in fee-token units as the logs show them
-scale = 10 ** (18 - CUR[fc]["decimals"]) if CUR[fc]["isAdapter"] else 1
-price = res["effectiveGasPrice"]; bf = res["receiptBaseFee"] or 0
-res["feeMath"] = {"scale": scale, "gasLimit*effectiveGasPrice": res["gasLimit"] * price, "debitExpectedFloor": res["gasLimit"] * price // scale,
-                  "baseFeePart=gasUsed*receiptBaseFee/scale": res["gasUsed"] * bf // scale, "tipPart=gasUsed*(effective-baseFee)/scale": res["gasUsed"] * (price - bf) // scale}
-chk("debit.equalsGasLimitTimesEffectivePrice", debit in (res["feeMath"]["debitExpectedFloor"], -(-res["gasLimit"] * price // scale)), res["feeMath"])
-amts = sorted(c["transfer"][2] for c in credit if c["transfer"][1] != sender)
-exp = sorted(x for x in (res["feeMath"]["baseFeePart=gasUsed*receiptBaseFee/scale"], res["feeMath"]["tipPart=gasUsed*(effective-baseFee)/scale"]) if x)
-chk("credit.baseAndTipMatchReceipt", all(any(abs(a - e) <= 1 for a in amts) for e in exp) and len(amts) <= 2, {"nonSenderCredits": amts, "expected": exp})
+# --- segment the transaction's logs: debit prefix, main call, credit suffix (shared with segment.py)
+from segment import seg
+S = seg(tx, me, hd[N]["miner"])
+for kname, v in S["checks"].items(): chk(kname, v["pass"], v["detail"])
+sink = S["sink"]; debit = S["debit"]
+class _C(dict): pass
+credit = [{"i": c["i"], "transfer": (c["from"], c["to"], c["amount"])} for c in S["credit"]]
+res["debit"] = {"logIndex": S["debitLog"], "to": sink, "amount": debit}; res["credit"] = S["credit"]
+res["mainLogs"] = S["mainLogs"]; res["mainLogsNamingPM"] = S["mainLogsNamingPM"]; res["mainFirst"] = S["mainFirst"]; res["mainLast"] = S["mainLast"]
+res["senderNetOfDebitAndCredit"] = S["senderNetOfDebitAndCredit"]
 # --- balance slots and proofs
 def find_slot(tok, who, blk):
     want = q(rpc(A, "eth_call", [{"to": tok, "data": "0x70a08231" + "0" * 24 + who[2:]}, hex(blk)]))

@@ -69,3 +69,11 @@ def header_rlp(h):
     return rlp(f)
 
 def header_hash(h): return "0x" + keccak(header_rlp(h)).hex()
+
+def rpc_any(urls, method, params, **kw):
+    """Try providers in order; returns (result, url that answered)."""
+    last = None
+    for u in urls:
+        try: return rpc(u, method, params, tries=2, **kw), u
+        except Exception as e: last = e
+    raise last

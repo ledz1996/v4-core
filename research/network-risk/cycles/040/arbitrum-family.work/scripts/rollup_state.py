@@ -1,9 +1,9 @@
 """Read each rollup contract on its parent chain at one pinned block. Raw answers go to raw/rollup-<chain>.json."""
 import sys; from lib import *
 R = {
- "42161": {"parent": "https://ethereum-rpc.publicnode.com", "second": "https://eth.drpc.org", "rollup": "0x4DCeB440657f21083db8aDd07665f8ddBe1DCfc0", "tag": "finalized"},
- "4663":  {"parent": "https://ethereum-rpc.publicnode.com", "second": "https://eth.drpc.org", "rollup": "0x23a19d23e89166adedbdcb432518ab01e4272d94", "tag": "finalized"},
- "99901": {"parent": "https://rpc.hyperliquid.xyz/evm", "second": "https://hyperliquid.drpc.org", "rollup": "0x508C173dFe5F737B3493195Bf785d71fA76fD217", "tag": "latest"},
+ "42161": {"parent": "https://ethereum-rpc.publicnode.com", "second": "https://eth.drpc.org", "more": ["https://rpc.mevblocker.io", "https://eth-mainnet.public.blastapi.io"], "rollup": "0x4DCeB440657f21083db8aDd07665f8ddBe1DCfc0", "tag": "finalized"},
+ "4663":  {"parent": "https://ethereum-rpc.publicnode.com", "second": "https://eth.drpc.org", "more": ["https://rpc.mevblocker.io", "https://eth-mainnet.public.blastapi.io"], "rollup": "0x23a19d23e89166adedbdcb432518ab01e4272d94", "tag": "finalized"},
+ "99901": {"parent": "https://rpc.hyperliquid.xyz/evm", "second": "https://hyperliquid.drpc.org", "more": ["https://rpc.hyperlend.finance", "https://rpc.hypurrscan.io"], "rollup": "0x508C173dFe5F737B3493195Bf785d71fA76fD217", "tag": "latest"},
 }
 VIEWS = ["latestConfirmed()", "wasmModuleRoot()", "chainId()", "confirmPeriodBlocks()", "baseStake()", "stakeToken()", "stakerCount()",
          "validatorWhitelistDisabled()", "getValidators()", "anyTrustFastConfirmer()", "challengeManager()", "owner()", "bridge()",
