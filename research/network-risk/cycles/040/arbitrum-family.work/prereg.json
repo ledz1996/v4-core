@@ -1,0 +1,30 @@
+{
+ "unit": "arbitrum-family",
+ "cycle": 40,
+ "written": "2026-11-30T09:20Z, before any test of this cycle. Only web3_clientVersion and eth_blockNumber had been read.",
+ "buildStrings": {
+  "42161": "nitro/v3.13.0-rc.9+b72783f-20261116T155937Z/linux-arm64/go1.27.3 (arb1.arbitrum.io/rpc). build unchanged, no rerun owed",
+  "4663": "nitro/v3.13.0-rc.9+b72783f-20261116T155937Z/linux-amd64/go1.27.3 (rpc.mainnet.chain.robinhood.com). build unchanged, no rerun owed",
+  "99901": "nitro/vlocal+unknown-unknown/linux-amd64/go1.25.12 (rpc.elysium.kinetiq.xyz). build unchanged, no rerun owed"
+ },
+ "hypotheses": [
+  {
+   "id": "H1",
+   "claim": "The WebAssembly machine that each of the three rollup contracts names by wasmModuleRoot is the published consensus release whose replay.wasm embeds the same holiman/uint256 release and the same go-ethereum fork core/vm that the native builds tested by this review embed, and the Go prove pass faults of F-136 (issues 79874, 80517 and 82839) do not change any uint256 or core/vm result inside that WebAssembly build.",
+   "pathToFunds": "A swap is computed by FullMath.mulDiv (src/libraries/FullMath.sol:14-54, MULMOD at 24 and 48), mulDivRoundingUp (src/libraries/FullMath.sol:109-116), SwapMath.computeSwapStep (called at src/libraries/Pool.sol:362) and written to slot0 at src/libraries/Pool.sol:439; the caller is debited and credited from that result (src/PoolManager.sol:187-250) and pays or withdraws through _settle and take (src/PoolManager.sol:349-364, 291-297). If the machine that settles disputes computed one of those words differently from the node users see, the state the parent chain accepts, and therefore every withdrawal to the parent chain, would follow a different pool balance than the one users traded against.",
+   "trueIf": "replay.wasm fetched from the publisher hashes to the value earlier recorded and its module-root.txt equals wasmModuleRoot() read on each parent chain; the Go build information inside replay.wasm names the Go release, GOARCH=wasm, holiman/uint256 at the version the native binaries name and the go-ethereum fork; the name section holds the uint256 and core/vm functions; the Go source of each fix shows the faulty rule is either absent from the wasm backend or needs a shape that the decoded wasm bodies of the uint256 and interpreter functions do not contain.",
+   "falseIf": "The on-chain module root differs from the release's module-root.txt on any chain, or the embedded build information names a different uint256 version or source tree than the native builds, or a decoded wasm body on the opcode path contains the shape a fix commit removes.",
+   "rawMaterial": "replay.wasm and module-root.txt from the publisher (release asset and image layer), read as bytes; wasmModuleRoot() by eth_call on the parent chains; Go source of the fix commits at go.googlesource.com or raw.githubusercontent.com/golang/go.",
+   "outsideCheck": "The parent chain contract state (wasmModuleRoot proved by eth_getProof against a header that a second provider also serves); the module root the publisher ships beside the binary; the Go project's own fix commits and their regression tests."
+  },
+  {
+   "id": "H2",
+   "claim": "On each of the three chains the newest assertion confirmed on the parent chain commits to an L2 block hash that the public node serves, and one mined PoolManager swap and the PoolManager's storage are bound to that hash by header hashing, a receipts trie and storage proofs, so the state accepted for withdrawals holds the PoolManager results the native node computed; and the set of parties allowed to validate and challenge is what the rollup contract says.",
+   "pathToFunds": "Pool.swap writes slot0, liquidity and fee growth (src/libraries/Pool.sol:439-449) and PoolManager.swap emits Swap (src/PoolManager.sol:241) and accounts the deltas (src/PoolManager.sol:187-250). Funds leave the chain only against a send root in a confirmed assertion. If a confirmed assertion committed to a block other than the node's, pooled balances on the parent side and the pool state users see would diverge; if nobody outside the operator may challenge, a wrong assertion would stand.",
+   "trueIf": "latestConfirmed() on the rollup, proved by eth_getProof against a parent header that two providers serve, equals the hash recomputed from the parts of its AssertionCreated event; the block hash in that assertion equals keccak of the RLP header the L2 node serves, whose extra data equals the assertion's send root; a block at or below it holds a PoolManager Swap log whose receipt is in a receipts trie that recomputes to the header's receiptsRoot and whose header chains by parentHash to the confirmed block; eth_getProof for PoolManager slots verifies against a header state root.",
+   "falseIf": "The recomputed assertion hash differs, or the node serves no block with the committed hash, or the header, receipts root or a storage proof fails to recompute.",
+   "rawMaterial": "Rollup storage and logs on Ethereum and HyperEVM; L2 headers, receipts and eth_getProof answers from the three endpoints; nitro-contracts source for the hash layout.",
+   "outsideCheck": "A confirmed assertion in parent chain state, proved by Merkle proof against a header served by two providers; the L2 receipts and state roots inside the committed header."
+  }
+ ]
+}
