@@ -74,7 +74,10 @@ def rpc_any(urls, method, params, **kw):
     """Try providers in order; returns (result, url that answered)."""
     last = None
     for u in urls:
-        try: return rpc(u, method, params, tries=2, **kw), u
+        try:
+            r = rpc(u, method, params, tries=2, **kw)
+            if r is None: last = RuntimeError(u + " returned null"); continue
+            return r, u
         except Exception as e: last = e
     raise last
 

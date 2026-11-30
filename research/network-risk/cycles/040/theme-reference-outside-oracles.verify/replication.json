@@ -1,0 +1,53 @@
+{
+ "unit": "theme-reference-outside-oracles",
+ "role": "independent verifier",
+ "written": "2026-11-30, after reading only the unit's prereg.json, the check texts of its 11 cleared items and the title of its 1 finding, and before opening its work directory, its result texts or running any test",
+ "readBeforeWriting": [
+  "research/network-risk/SCHEMA.md",
+  "research/network-risk/ASSUMPTIONS.md",
+  "cycles/040/theme-reference-outside-oracles.work/prereg.json",
+  "check texts and finding titles of cycles/040/theme-reference-outside-oracles.research.json",
+  "tools/opdiff/battery.py, targeted.py, evm.py, pyevm.py, v4math.py, first 80 lines of pmdiff.py",
+  "the first 1,500 bytes of state/reference-oracle.json (header and two count rows, read by mistake; no result text)"
+ ],
+ "replications": [
+  {
+   "id": "R1",
+   "item": "cleared[0]: the expected words of the opcode battery (battery.py 99,985 vectors and targeted.py 85,544 vectors, 185,529 in all) are what Ethereum computes",
+   "whyThisOne": "Every one of the 21 networks was cleared for arithmetic, shift, comparison, KECCAK256, MCOPY and JUMPI by comparing its answers with these words. A wrong expected word that a faulty network also returns clears that network wrongly, and the same opcodes compute swap amounts in src/libraries/FullMath.sol, TickMath.sol and SqrtPriceMath.sol.",
+   "expect": "Zero differences on all 185,529 vectors. MULDIV512 and MULMOD with modulus 2^256-1 are present in the vector set and agree.",
+   "route": "The researcher ran the dispatcher in the Python execution specification. I run the same dispatcher bytes and calldata in the EVM of go-ethereum (core/vm, a release tag fetched through the Go module proxy and checked by the Go checksum database), compiled here, in process, with no RPC. As a second route that uses neither an interpreter nor the dispatcher, I recompute the words of the arithmetic vectors directly from the operands with intx, the 256 bit integer library of evmone, fetched as one header from raw.githubusercontent.com at a release tag and compiled with g++. The go-ethereum build is first tied to the reference tests by running filled state tests and comparing the state root with the hash in the test file.",
+   "sharesWithResearcher": "The inputs under test only (battery.py, targeted.py, evm.py). No interpreter, no endpoint.",
+   "wouldShowWrong": "Any vector where go-ethereum or intx returns a word different from the battery's expected word.",
+   "outsideCheck": "go-ethereum and evmone are two production clients with separate 256 bit libraries (holiman/uint256 and intx). Agreement of both with the battery is grade B. State roots of filled reference tests tie the go-ethereum build to the Ethereum project's tests."
+  },
+  {
+   "id": "R2",
+   "item": "cleared[3] with cleared[1] and cleared[2]: pyevm.py executes the 24,009 byte PoolManager runtime instruction by instruction as Ethereum does",
+   "whyThisOne": "pyevm.py is the judge of the cross network PoolManager comparison. If it misexecutes a branch of unlock, _accountDelta, settle or swap in the same way as a network, a delta that is never settled (src/PoolManager.sol:104-114, src/libraries/NonzeroDeltaCount.sol:14-32) would be cleared.",
+   "expect": "For every script, the sequence of (call depth, pc, opcode, full stack) of pyevm.py equals the go-ethereum trace at every step except the word pushed by GAS, and the return data and the storage written are equal. Zero first divergences.",
+   "route": "The researcher compared pyevm.py with the Python execution specification on the scripts of pmdiff.py and pmdiff2.py. I compare pyevm.py with go-ethereum's interpreter (EVM tracing hooks, in process) on scripts from a generator and a driver contract written fresh for this verification, with other seeds, including sequences the PoolManager must reject (unsettled delta, swap on an uninitialised pool, take above int128, settle with value while a token is synced, reentrant unlock) and calls into a token stub and a hook stub with several return shapes. The runtime bytes are checked against eth_getCode of the PoolManager on Ethereum at two providers.",
+   "sharesWithResearcher": "pyevm.py itself (the item under test) and the runtime bytes. No generator, no driver, no specification code.",
+   "wouldShowWrong": "A first step where depth, pc, opcode or a stack word differs for a reason other than the GAS value, or different return data.",
+   "outsideCheck": "go-ethereum's interpreter is the code that executes Ethereum blocks in the majority client. Its build here is tied to filled reference tests by state root. Grade B if equal."
+  },
+  {
+   "id": "R3",
+   "item": "cleared[7]: tools/opdiff/v4math.py computes what the Solidity source of TickMath, SqrtPriceMath, SwapMath, FullMath, BitMath and UnsafeMath computes",
+   "whyThisOne": "99,903 mined swaps on the 21 networks were judged against v4math.py. A transcription error that matches a network's wrong arithmetic hides a swap that pays out too much from the shared balance (src/libraries/Pool.sol swap loop, src/libraries/SwapMath.sol computeSwapStep).",
+   "expect": "TickMathTest.getSqrtPriceAtTick equals v4math.get_sqrt_price_at_tick on all 1,774,545 ticks and reverts outside them; getTickAtSqrtPrice equals v4math at the price of every sampled tick, one below and one above. For swaps and liquidity changes that settle in one step inside one position, the BalanceDelta returned by the PoolManager runtime and the slot0 price and tick read back equal what v4math.compute_swap_step, amount0_delta, amount1_delta and get_tick_at_sqrt_price give. Zero differences.",
+   "route": "The researcher compared v4math.py with expected values quoted in test/libraries and with integer arithmetic written fresh. I execute the solc 0.8.26 output of the source itself: out/TickMathTest.sol (source hashes in its metadata compared with keccak256 of the files in src/) and the PoolManager runtime, both in go-ethereum's EVM, and compare return data with v4math.py. A sample is repeated by eth_call with a code override on Ethereum at a public provider whose client is read from web3_clientVersion.",
+   "sharesWithResearcher": "v4math.py itself (the item under test). No test vector file, no fresh arithmetic of theirs.",
+   "wouldShowWrong": "Any input where the compiled source returns a value different from v4math.py, or reverts where v4math.py returns, or the reverse.",
+   "outsideCheck": "The compiled bytecode is the compiler's reading of the source and go-ethereum executes it; neither is this review's code. Grade B if equal. The route cannot show that solc compiled the source correctly; that link is shared with the deployed contract."
+  }
+ ],
+ "harnessFaultPlan": "After the three replications, plant one fault of my own choosing in an in-memory copy of pyevm.py, different from the 20 named in the check text of cleared[4] (candidate: SUB with operands swapped only when the result would be 2^255 or more is too broad; chosen candidate: EXP computed modulo 2^255, or MSTORE8 storing the high byte, decided after seeing which opcodes their list leaves out), and report whether the researcher's check catches it.",
+ "noFurtherTopics": "No fourth replication will be opened. If one settles early, more adversarial inputs go into the same item.",
+ "amendments": [
+  {
+   "when": "2026-11-30, before any test was run",
+   "what": "Route change only; the three items and the expectations are unchanged. Fetching go-ethereum through the Go module proxy was refused by the session's permission system as an installation, so go-ethereum is not run in process. R1 now uses (a) holiman/uint256 v1.3.2, the 256 bit library of go-ethereum, already present in this machine's Go module cache, called the way core/vm/instructions.go calls it (file read by curl at a release tag), with the zip hash compared with sum.golang.org, and (b) the dispatcher sent by eth_call with a code override to Ethereum nodes of two client families at providers other than the review's usual one (go-ethereum and reth, read from web3_clientVersion). R2 now uses debug_traceCall with state overrides on a go-ethereum node (docs-demo.quiknode.pro) in place of an in-process run, and eth_call return data on a reth node. R3 now uses eth_call with code overrides on go-ethereum and reth nodes. Weakness added by the change: an RPC answer is the node's word, the client string is self reported, and no state root ties these overridden calls to consensus."
+  }
+ ]
+}
