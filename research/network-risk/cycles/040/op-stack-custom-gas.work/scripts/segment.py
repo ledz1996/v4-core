@@ -54,6 +54,10 @@ def seg(tx, me, coinbase):
     tip = gu * (price - bf) // scale; refund = (gl - gu) * price // scale
     chk("credit.senderKeepsRefund", to_sender - 0 in (refund, refund + 1) , {"toSenderNet": to_sender, "refundExpected": refund})
     chk("credit.othersGetUsedFee", to_others == debit - to_sender and abs(to_others - gu * price // scale) <= 2, {"toOthers": to_others, "used": gu * price // scale, "tipExpected": tip})
+    HANDLER = "0xcd437749e43a154c07f3553504c68fbfd56b8778"
+    to_vault = sum(c["t"][2] for c in credit if c["t"][1] == coinbase.lower()); to_handler = sum(c["t"][2] for c in credit if c["t"][1] == HANDLER)
+    base_exp = gu * bf if scale == 1 else debit - refund - tip
+    chk("credit.tipAndBaseSplit", to_vault == tip and to_handler == base_exp, {"toVault": to_vault, "tipExpected": tip, "toHandler": to_handler, "baseExpected": base_exp})
     chk("credit.recipientsAreVaultAndHandler", all(c["t"][1] in (sender, coinbase.lower(), "0xcd437749e43a154c07f3553504c68fbfd56b8778") for c in credit), sorted({c["t"][1] for c in credit}))
     chk("debitCredit.neverNamePM", PM not in (d0[0], d0[1]) and all(PM not in (c["t"][0], c["t"][1]) for c in credit))
     chk("main.holdsEveryLogNamingPM", not seq[0]["namesPM"] and all(not c["namesPM"] for c in credit) and out["mainLogsNamingPM"] >= 1, out["mainLogsNamingPM"])

@@ -77,3 +77,22 @@ def rpc_any(urls, method, params, **kw):
         try: return rpc(u, method, params, tries=2, **kw), u
         except Exception as e: last = e
     raise last
+
+def rpc_batch(url, calls, timeout=90, tries=5, chunk=50):
+    """calls: list of (method, params). Returns results in order; raises on any error after retries."""
+    out = []
+    for a in range(0, len(calls), chunk):
+        part = calls[a:a + chunk]; last = None
+        for t in range(tries):
+            try:
+                body = json.dumps([{"jsonrpc": "2.0", "id": i, "method": m, "params": p} for i, (m, p) in enumerate(part)]).encode()
+                req = urllib.request.Request(url, body, {"content-type": "application/json", "user-agent": "curl/8"})
+                with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r: d = json.load(r)
+                if not isinstance(d, list): raise RuntimeError(str(d)[:200])
+                d.sort(key=lambda x: x["id"])
+                if any("error" in x for x in d): raise RuntimeError(str([x["error"] for x in d if "error" in x][:1])[:200])
+                out += [x["result"] for x in d]; last = None; break
+            except Exception as e:
+                last = e; time.sleep(1.5 * (t + 1))
+        if last: raise last
+    return out
