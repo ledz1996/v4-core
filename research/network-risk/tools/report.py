@@ -72,3 +72,6 @@ open(f"{R}/CLEARED.md", "w").write("\n".join(cl))
 bad = re.compile(r"[—–]|\b(crucial|robust|landscape|pivotal|delve|testament|seamless|leverag\w+)\b", re.I)
 hits = [(name, m.group(0)) for name in ("REPORT.md",) for m in bad.finditer(open(f"{R}/{name}").read())]
 print(f"REPORT.md: {len(inscope)} in-scope cards, {len(rest)} out-of-scope rows; FINDINGS.md and CLEARED.md written; lint hits: {len(hits)} {hits[:8]}")
+# the glossary page takes its numbers from the same state, so it is rebuilt here
+import subprocess, sys
+subprocess.run([sys.executable, f"{R}/tools/glossary.py", "build"])

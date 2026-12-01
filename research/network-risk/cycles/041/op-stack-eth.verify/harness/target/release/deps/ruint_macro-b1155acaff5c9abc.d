@@ -1,0 +1,6 @@
+/home/user/v4-core/research/network-risk/cycles/041/op-stack-eth.verify/harness/target/release/deps/ruint_macro-b1155acaff5c9abc.d: /tmp/claude-0/-home-user-v4-core/0b315df9-4a6b-5032-a881-24bad3c79fc5/scratchpad/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ruint-macro-1.2.1/src/lib.rs /tmp/claude-0/-home-user-v4-core/0b315df9-4a6b-5032-a881-24bad3c79fc5/scratchpad/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ruint-macro-1.2.1/src/../README.md
+
+/home/user/v4-core/research/network-risk/cycles/041/op-stack-eth.verify/harness/target/release/deps/libruint_macro-b1155acaff5c9abc.so: /tmp/claude-0/-home-user-v4-core/0b315df9-4a6b-5032-a881-24bad3c79fc5/scratchpad/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ruint-macro-1.2.1/src/lib.rs /tmp/claude-0/-home-user-v4-core/0b315df9-4a6b-5032-a881-24bad3c79fc5/scratchpad/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ruint-macro-1.2.1/src/../README.md
+
+/tmp/claude-0/-home-user-v4-core/0b315df9-4a6b-5032-a881-24bad3c79fc5/scratchpad/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ruint-macro-1.2.1/src/lib.rs:
+/tmp/claude-0/-home-user-v4-core/0b315df9-4a6b-5032-a881-24bad3c79fc5/scratchpad/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ruint-macro-1.2.1/src/../README.md:

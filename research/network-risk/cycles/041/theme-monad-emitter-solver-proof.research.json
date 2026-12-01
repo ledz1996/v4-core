@@ -1,0 +1,205 @@
+{
+ "unit": "theme-monad-emitter-solver-proof",
+ "profiles": [],
+ "findings": [],
+ "cleared": [
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Do the instruction streams that the shipped gcc build of Monad 0.16.7 emits for the wide branch of getAmount1Delta (blocks 0x59e2, 0x5810, 0x585b, 0x5860 or 0x5881, 0x5a34; src/libraries/SqrtPriceMath.sol:250-252 through src/libraries/FullMath.sol:14-54) return the source value for every input the entry masks allow? The streams run as one chain on one symbolic x86 state (64 bit registers, flags, ymm registers, stack cells, rbp and the stack counter carried between blocks) and are compared by z3 directly with ceil-or-floor(L*D/2^96) written from the source lines, with L below 2^128 and D the absolute price difference below 2^160.",
+   "result": "[B] Proven for all inputs on every path (T4, z3 4.12.6, out/chain-wide4.json): the result word equals floor(P/2^96) + (P mod 2^96 != 0) with P = L*D, the chain takes 0x5860 exactly when P >= 2^256, the revert exit 0x330 is unreachable under the masks, and the return goes to the caller word. The same chain is also unsat against the bytecode semantics on every path (T2) and the bytecode against the source (T3). Helpers stay outside: MUL and MULMOD are tied to the mathematical product by axioms on the applications that occur, and the inline MULMOD by 2^96 is the limb form proven equal to the product mod 2^96 (out/lemma96.json, out/crt41.json). The second implementation is this machine's CPU: the streams of 0x59e2, 0x5810, 0x5860 and 0x5a34, assembled by GNU as and run natively on 100,000 operand sets each (seed 7711, directed classes for every carry and borrow between limbs), give the z3 terms on 52,567,339 compared values with 0 mismatches (out/native/nat41-s7711.json). Harness measurement: 18 faults planted in the streams (including the cycle 40 verifier's sbb read as sub in 0x5810 and each adc of the rounding add in 0x5a34 read as add) all come back sat at block level and show on real operands natively and in the cycle 40 x86 model (out/t1-faults.json, out/witness41.json). At chain level the sbb fault inside lt(mm, prod0) in 0x5810 is proven equivalent under the entry masks: it changes only a word on the revert path 0x330, which the masks make unreachable; native runs outside the masks show it in 46 of 3,200.",
+   "source": "src/libraries/SqrtPriceMath.sol:250-252"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Control against mined results: do the z3 terms of the emitted streams 0x59e2 > 0x5810 > 0x585b > 0x5881 > 0x5a34 (helpers as mathematics) give the amountIn of mined exact-output oneForZero swaps on Monad?",
+   "result": "[A] Yes for all three Swap logs in two mined transactions, 0x0aa8afe8e053ede17903c4044b40b7366f8155afa82b3a38360b8d9f9191e797 (block 125,977,356, hash 0x603fe9c2...e9) and 0xb056e39f5a92aec7ae391e7c20b50f263fbdba954d588cf9934630dd2aa9b556 (block 126,626,514, hash 0x61f1cc41...7e847). Receipts and headers are equal on rpc.monad.xyz and rpc-mainnet.monadinfra.com, both blocks are below the finalized tag, the block hash and receipts root of each header are equal on both operators, and each receipt names that block hash. Neither the header hash nor the receipts root was recomputed here. amountIn plus the fee of src/libraries/SwapMath.sol:100-102 equals the negated amount1 of each log (out/control41.json). Grade A here means headers that two operators serve below finalized; no consensus signature was verified. This covers the narrow arm 0x5881 only. It cannot show whether the validators executed native code or Monad's interpreter for these transactions.",
+   "source": "https://rpc.monad.xyz eth_getTransactionReceipt and eth_getBlockByNumber, out/control41.json"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Donate fee growth (src/libraries/Pool.sol:466-480 with UnsafeMath.simpleMulDiv): do the emitted streams of the chain 0x27cf > 0x27f0 > 0x30aa > 0x30c3 > 0x27fb > 0x2806 > 0x2907 > 0x2826 > 0x28f2 store feeGrowthGlobal += floor(amount*2^128/liquidity) at the right slots for every input?",
+   "result": "[B] Proven on every path (T2 against the bytecode and T3 against the source formula, out/chain-donate.json): the SLOAD of the liquidity slot, both SSTORE keys and values, the zero-amount skips and the BalanceDelta word. The DIV helper stays outside. The native comparison of the 0x2907 stream on 100,000 operand sets gives 0 mismatches (out/native/nat41-s7711.json), and the planted faults adc read as add in 0x2907, the dropped slot carry and the wrong limb in 0x28f2 and the wrong slot in 0x2826 all come back sat and show natively.",
+   "source": "src/libraries/Pool.sol:473-478"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Helpers outside the stream proofs: runtime::udiv, runtime::mulmod and monad_vm_runtime_mul of the shipped build on the shapes the proven streams pass them (amount<<128 / liquidity; L*D mod 2^256-1; L*D mod 2^96; L*D).",
+   "result": "[B] The source of udivrem, long_div and knuth_div at tag v0.16.7 (category/core/runtime/uint256.hpp) was transcribed with a counter on each branch arm; operand classes built for each arm reach the zero digit, the estimate correction, the add back, the top limb equal arm and the short numerator. The same operands through the shipped helper text in the cycle 27 x86 model give Python integers on 32,000 runs with 0 mismatches, and the transcription gives them too (out/helper-arms.json, seed 4141). This is a sample: the helpers are not proven for all inputs, and the arm DIV top-limb-equal was not reached with a liquidity of the canary pool in 400,000 tries.",
+   "source": "https://raw.githubusercontent.com/category-labs/monad/v0.16.7/category/core/runtime/uint256.hpp"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Lead L-1392 part 1: are the 16 donate blocks 0x26fc, 0x2702, 0x272d, 0x2735, 0x274f, 0x275c, 0x2787, 0x278e, 0x27a9, 0x2943, 0x294b, 0x282c, 0x2839, 0x2897, 0x289f, 0x288d emitted by the shipped gcc emitter as streams equal to the compiled listing as whole blocks?",
+   "result": "[B] Yes for all 16 (term.strict, out/model/dump-h2.json). The cycle 40 driver lacked emit entries for CALLVALUE (Emitter::callvalue 0x37b530), CALLDATASIZE (0x370470) and LOG3 (call_runtime 0x352660 with runtime::log3 0x44d3c0); they were wired by symbol from the package's objdump text (scripts/h2dump.py). The emitter functions run in the cycle 27 x86 model, not on the CPU.",
+   "source": "research/network-risk/cycles/041/theme-monad-emitter-solver-proof.work/out/model/dump-h2.json"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Lead L-1392 part 2, arithmetic and stack blocks: for 0x26fc, 0x2702, 0x272d, 0x274f, 0x275c, 0x2787, 0x2943, 0x294b, 0x282c, 0x2897, 0x289f, does z3 find an input on which the emitted stream and the block's bytecode differ in successor, words, rbp, stack counter or storage calls?",
+   "result": "[C] No: unsat on every path of all 11 (out/t1-h2.json). The reference side is evmz3.py, written here from the execution specification, which shares no code with the x86 translator; its opcode semantics were not run against the Ethereum reference tests, so the grade is C.",
+   "source": "research/network-risk/cycles/041/theme-monad-emitter-solver-proof.work/out/t1-h2.json"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Lead L-1392 part 2, the five memory and calldata blocks the first prover left unsupported: 0x2735 (three CALLDATALOADs of amount0, amount1 and the hookData offset, src/PoolManager.sol:256), 0x278e (two MSTOREs and two KECCAK256 for the pool slot, src/PoolManager.sol:263), 0x27a9 (MLOAD of key.hooks and CALLER), 0x2839 (the Donate event, src/PoolManager.sol:273) and 0x288d (MSTORE of the return word and RETURN). The translator was extended (scripts/mem41.py) with calldata and memory as byte arrays shared by both sides, the Context fields at the offsets of category/vm/runtime/types.hpp and context.S at v0.16.7, KECCAK256 as one uninterpreted function of (memory, offset, size), LOG3 as an event, and increase_memory_raw_v1 with the scratch and callee-saved registers its source lists.",
+   "result": "[C] Unsat on every compared path of all five (out/t1-h2mem.json, z3 4.12.6): 75 paths, including 25 Error exits, each matched by an EVM memory access at offset 2^28 or more. In 0x288d the Context result fields offset, size and status Success equal the RETURN operands. The three jumps of 0x2735 to the load_bounded_le handler (calldata shorter than offset+32) end outside the block and were not compared. Harness: 9 of 10 planted faults came back sat with operands (out/t1-h2mem-faults.json); the tenth, a memory bound mask widened from 2^28 to 2^29 in 0x288d, passed, because the prover does not model gas and an offset in that range halts in increase_memory_raw_v1 on gas instead. The new vpermq and vpshufb terms equal this CPU on 5,000 records and are proven to be the full byte reversal for all inputs (out/shufchk41.json).",
+   "source": "https://raw.githubusercontent.com/category-labs/monad/v0.16.7/category/vm/runtime/context.S"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Are the bytes the proofs are about the bytes deployed on Monad, and is the node build the one last recorded?",
+   "result": "[D] eth_getCode of 0x188d586ddcf52439676ca21a244753fa19f9ea8e at the finalized block from rpc.monad.xyz (block 126,840,831) and rpc-mainnet.monadinfra.com (block 126,840,833) is 24,009 bytes with sha256 288b97729c9e4f346195d6d31cf7d1edf5eb13b352d538b338b2df0d85a7b0d3 on both, equal to the cycle 40 copy, and the bodies of all 33 blocks in the dumps equal it (out/code41.json). It differs from the build of this checkout in 20 bytes at offsets 13,618 to 13,637, outside every proven block. Both endpoints reported Monad/0.16.7 before and after each batch and again on 2026-12-01 (finalized blocks 126,877,136 and 126,877,138): build unchanged, no rerun owed.",
+   "source": "https://rpc.monad.xyz eth_getCode, web3_clientVersion"
+  },
+  {
+   "chainIds": [
+    1,
+    10,
+    8453,
+    130,
+    7777777,
+    480,
+    57073,
+    1868,
+    42220,
+    196,
+    42161,
+    4663,
+    99901,
+    137,
+    56,
+    43114,
+    4326,
+    4217,
+    5042,
+    999
+   ],
+   "lens": "L1",
+   "check": "Does this theme apply to the other 20 networks?",
+   "result": "[D] No. The question is about the native code that Monad's own compiler emits for the PoolManager blocks, which only Monad's validators run. The other 20 networks execute the same bytecode through other clients and are covered by other units.",
+   "source": "research/network-risk/state/networks.json"
+  }
+ ],
+ "leads": [
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "priority": "medium",
+   "question": "Chain the 16 donate blocks and the blocks between them (hook calls, _accountPoolBalanceDelta) from the donate entry state of an opcode trace to RETURN on one symbolic state with scripts/mem41.py extended to chains, as chain41.py does for 0x27cf to 0x28f2, and compare the Donate log data and the return word with src/libraries/Pool.sol:466-480.",
+   "why": "Each block is proven against its bytecode on its own; the blocks between them (for example 0x2e81, 0x3576) were not part of this unit, so the end-to-end words to RETURN are not yet shown on the compiled code."
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "priority": "low",
+   "question": "Prove the helpers for all inputs: runtime::udiv and runtime::mulmod of category/core/runtime/uint256.hpp at v0.16.7 compiled here with the shipped flags, lifted to z3 instruction by instruction, against the mathematical quotient and remainder, with the 128 by 64 division split by operand class.",
+   "why": "The stream proofs treat MUL, MULMOD and DIV as their mathematical operations; the helpers themselves are bounded only by a directed sample (out/helper-arms.json)."
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "priority": "low",
+   "question": "Run the load_bounded_le handler arm of block 0x2735 (calldata shorter than 0xe4 bytes) in the cycle 40 x86 model with monad_vm_runtime_load_bounded_le_raw (0x452270), or settle it with hevm on the emitted bytes: hevm equivalence would need the tool, which is not installed.",
+   "why": "The three jumps to the handler leave the block and were not compared. A short calldata only affects the caller's own call, so no other user's funds depend on it."
+  }
+ ],
+ "leadResults": [
+  {
+   "leadId": "L-1397",
+   "outcome": "cleared",
+   "answer": "All nine named blocks are unsat on every path against the bytecode, and the chains are proven against the source arithmetic for all inputs under the entry masks: the wide chain directly from stream to source (T4), the donate chain through the bytecode (T2 and T3). Helpers are the mathematical operations in the proof and are bounded by a directed sample. 18 planted faults came back sat; one is an equivalent mutant at chain level because the masks make its only differing path unreachable."
+  },
+  {
+   "leadId": "L-1392",
+   "outcome": "inconclusive",
+   "answer": "All 16 blocks emit from the shipped emitter equal to the listing, and all 16 are unsat against their bytecode on every compared path (11 with prove41.py, 5 memory and calldata blocks with the extended translator mem41.py). The chained run from the donate entry state to RETURN was not done, and the load_bounded_le handler arms of 0x2735 were not compared."
+  }
+ ],
+ "depth": {
+  "hypotheses": [
+   {
+    "id": "H1",
+    "claim": "For blocks 0x59e2, 0x5810, 0x585b, 0x5860, 0x5881, 0x5a34 and 0x2907, 0x2826, 0x28f2 the emitted streams of the shipped Monad 0.16.7 build give the source words and successors for every input the entry masks allow, with the helpers as the mathematical operations.",
+    "outcome": "true",
+    "note": "Unsat for every block and every chain path (out/t1-final.json, out/chain-wide.json, out/chain-wide4.json, out/chain-donate.json). Second method sharing no code with the translator: the CPU on 500,000 assembled runs with 0 mismatches. Helpers outside the proof, bounded by a sample."
+   },
+   {
+    "id": "H2",
+    "claim": "The 16 donate blocks of lead L-1392 are emitted equal to the listing and, chained from the donate entry state to RETURN, give the reference words.",
+    "outcome": "partly true, chain not run",
+    "note": "16 of 16 equal to the listing and 16 of 16 proven against their bytecode on every compared path. The chain to RETURN was not done. Cold handler arms of 0x2735 not compared."
+   }
+  ],
+  "grades": {
+   "A": 1,
+   "B": 4,
+   "C": 2,
+   "D": 2
+  },
+  "cannotShow": "The proofs start from the instruction text that the cycle 27 x86 model produces when it interprets the emitter functions from the package's objdump text, so the step from asmjit instruction objects to bytes, the relocation of read-only data and any difference between that model and the real CPU running the emitter are outside them. Runtime helpers (MUL, MULMOD, DIV, SLOAD, SSTORE, KECCAK256, LOG3, increase_memory_raw_v1, load_bounded_le_raw) are taken as their specified behaviour; gas is not modelled, so a fault that only moves which function halts on gas (shown by the passed mask fault in 0x288d) is invisible. Nothing here shows that the validators ran native code, rather than the interpreter, for the mined control swaps, and block 0x5860 has not run on a mined transaction.",
+  "defence": [
+   "Monad block 0x59e2: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x5810: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x585b: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x5860: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x5881: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x5a34: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x2907: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x2826: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x28f2: proven equal to the source arithmetic for all inputs under the entry masks, with the helpers as mathematics; no action beyond the build gate below.",
+   "Monad block 0x26fc: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x2702: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x272d: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x2735: stream equals the listing and is proven equal to the bytecode on every compared path (three load_bounded_le handler arms not compared).",
+   "Monad block 0x274f: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x275c: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x2787: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x278e: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x27a9: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x2943: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x294b: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x282c: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x2839: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x2897: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x289f: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Monad block 0x288d: stream equals the listing and is proven equal to the bytecode on every compared path.",
+   "Deployment gate on Monad: read web3_clientVersion on two operators and eth_getCode of the PoolManager. Proceed only if the build reads Monad/0.16.7 and sha256 of the code equals the deployed build that was proven (288b9772...0d3 for the instance read here, or the dump-and-prove run repeated on the new bytes). On any other build string, rerun scripts/dump41.py, h2dump.py, prove41.py, mem41.py and chain41.py from the new package before deposits are accepted.",
+   "Canary on Monad for the DIV estimate-correction arm (helper outside the proof): on the CANARY.md pool of liquidity 111784961187105461123044393390, donate amount1 = 167308964929983629007 and read back feeGrowthGlobal1X128 increased by exactly 509301877362322039825424035122.",
+   "Canary on Monad for the DIV zero-digit arm: donate 76264745182546165894420 on the same pool and read back an increase of exactly 232155987064318924506103186653094.",
+   "Canary on Monad for the DIV add-back arm: on a separate test pool whose only position has liquidity 79228162514264337602133884927 (0x10000000000000001ffffffff), donate 917197118781009365307700713511345 and read back an increase of exactly 3939331629149862609439188350490299202648749.",
+   "Canary on Monad for the carry out of the low limb in the rounding add of block 0x5a34: hookless pool fee 3000, tickSpacing 60, initialised at sqrtPriceX96 2^96, one position [-60, 60] of liquidity 2^80; swap zeroForOne false, amountSpecified -(2^70), sqrtPriceLimitX96 79229371440083952222718656511. The Swap log must read amount1 = -18502250826188115964 (amountIn 18446744073709551616 plus fee 55506752478564348). A dropped carry would give amountIn 0.",
+   "Canary on Monad for the 2^256 arm (block 0x5860): no mined transaction has taken it. Keep the CANARY.md replay of the first Swap of pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e, or set up a test pool where L*|sqrtPriceB - sqrtPriceA| reaches 2^256 in one step, and compare the Swap amount with floor-or-ceil(L*D/2^96) by plain integers.",
+   "Monitor on Monad: alert on any change of web3_clientVersion from Monad/0.16.7 on either operator (threshold: one read). The proofs bind the streams of this compiler build only."
+  ]
+ }
+}

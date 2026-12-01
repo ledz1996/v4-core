@@ -1,0 +1,79 @@
+{
+ "unit": "op-stack-eth",
+ "verdicts": [
+  {
+   "findingIndex": 0,
+   "verdict": "plausible",
+   "severity": "low",
+   "factCheck": "The chain facts hold. op-revm at commit 72207294 (precompiles.rs) sets JOVIAN_G1_MSM_MAX_INPUT_SIZE 288,960, JOVIAN_G2_MSM_MAX_INPUT_SIZE 278,784 and JOVIAN_PAIRING_MAX_INPUT_SIZE 156,672, maps OpSpecId::LAGOON to lagoon() with limits 130,720, 130,752 and 130,560, and its comment says the Lagoon limits keep the loadPrecompilePreimagePart upload under the 128 KiB transaction size limit of the geth and reth mempools. kona-client v1.9.0 bls12_pair.rs runs the pairing through precompile_run against the preimage oracle with the Jovian limit 156,672. go-ethereum legacypool.go sets txMaxSize = 4 * txSlotSize, 128 KB. PreimageOracle.sol loadPrecompilePreimagePart takes the whole input as calldata and requires gas()*63 >= requiredGas*64 + 100,000*63. My own arithmetic for a 408 pair input (25 percent zero bytes, the padding of each field element) gives about 15.7 million gas, under the 16,777,216 cap. At Ethereum block 26,532,513 (hash 0x4cd40ded...1d1d, finalized, same hash from rpc.mevblocker.io and gateway.tenderly.co) the three factories return prestate 0x03e5a548...37c9 and VM 0xacc005dc...5cfa for type 9; the VM's oracle 0x1e1d7353...b1e0 has the selector 0xea713950 of loadPrecompilePreimagePart in its deployed code. eth_config from ethereum-rpc.publicnode.com shows the current fork active since 1,767,747,671. The link that decides the impact is unconfirmed, as the finding says: whether builders include a transaction above 131,072 bytes when it is handed to them directly, and whether op-challenger does so. The op-revm comment adds one fact the finding leaves out: the Jovian MSM limits exceed the largest calldata a Glamsterdam L1 transaction can carry, so if Glamsterdam activated on Ethereum before Lagoon the MSM case could not be loaded through any route.",
+   "codeCheck": "No line of src/ computes anything differently. src/PoolManager.sol:290-296 (take) debits the caller's delta and calls Currency.transfer; src/types/Currency.sol:44-52 sends native ETH with call and reverts on failure. Both run on the L2 and are unaffected. The finding's path ends at the bridge exit of assets after they leave the PoolManager, which is outside src/. It names no PoolManager balance that moves, and I found none.",
+   "corrections": "The impact also needs: if Ethereum activates Glamsterdam before the chains activate Lagoon, the MSM inputs between the Lagoon and Jovian limits cannot be uploaded at all (op-revm precompiles.rs comment at 72207294), which turns the delay into a stall that only the guardian can end. eth_config shows no such fork scheduled today.",
+   "sources": [
+    {"url": "https://raw.githubusercontent.com/ethereum-optimism/optimism/72207294/rust/op-revm/src/precompiles.rs", "supports": "Jovian and Lagoon BLS12-381 input limits, LAGOON => lagoon(), and the comment on the 128 KiB mempool limit and the Glamsterdam calldata limit"},
+    {"url": "https://raw.githubusercontent.com/ethereum-optimism/optimism/kona-client/v1.9.0/rust/kona/bin/client/src/fpvm_evm/precompiles/bls12_pair.rs", "supports": "pairing run through precompile_run against the oracle, Jovian limit 156,672"},
+    {"url": "https://raw.githubusercontent.com/ethereum/go-ethereum/master/core/txpool/legacypool/legacypool.go", "supports": "txMaxSize = 4 * txSlotSize = 128 KB"},
+    {"url": "https://raw.githubusercontent.com/ethereum-optimism/optimism/develop/packages/contracts-bedrock/src/cannon/PreimageOracle.sol", "supports": "loadPrecompilePreimagePart takes the input as calldata; gas check with PRECOMPILE_CALL_RESERVED_GAS 100,000"},
+    {"url": "https://rpc.mevblocker.io and https://gateway.tenderly.co/public/mainnet eth_call at block 26,532,513", "supports": "gameArgs(9) prestate and VM on the three factories; oracle() of the VM; game 0xf177be1c...312a status 0"},
+    {"url": "https://ethereum-rpc.publicnode.com eth_config", "supports": "current fork activation 1,767,747,671"}
+   ]
+  },
+  {
+   "findingIndex": 1,
+   "verdict": "confirmed",
+   "severity": "low",
+   "factCheck": "kona-client v1.9.0 provider.rs line 55 maps OpSpecId::KARST | OpSpecId::LAGOON to karst() and line 66 to accelerated_karst(), and the test at lines 686-687 asserts 'LAGOON should use karst() precompiles'. op-revm at 72207294 maps LAGOON to lagoon() (precompiles.rs line 39) with the lower BLS12-381 limits. kona-client v1.10.0-rc.1 provider.rs maps LAGOON to lagoon() (line 56) and accelerated_lagoon (line 68). At Ethereum block 26,532,513, read from rpc.mevblocker.io and gateway.tenderly.co with equal answers, gameArgs(9) of all three factories (0xe5965ab5..., 0x2f12d621..., 0x10d7b350...) starts with 0x03e5a548...37c9, which standard-prestates.toml lists as cannon64-kona-interop of 1.9.0. The Upgrade 22 notice gives Lagoon mainnet activation Monday, January 11, 2027, 16:00:01 UTC (1799683201), says fault proof prestate hashes will be added when releases are published, and plans the ZK game as respected type for OP Mainnet and Unichain on January 14, 2027.",
+   "codeCheck": "No src/ line is involved. src/PoolManager.sol:290-296 and src/types/Currency.sol:44-52 are where assets leave the PoolManager on the L2; the hazard concerns the bridge collateral on Ethereum after that, as the finding states.",
+   "corrections": "The finding says the published list has no entry later than 1.9.0. The copy of standard-prestates.toml fetched on 2026-12-01 (sha256 88b37ece6c5ea9c3759e1d75d5c78f7d739e63066f53c720ae9ae39cbe72a6b1) has a 1.10.0-rc.1 entry, cannon64-kona-interop 0x034589520fac03115a1d2f1dc8ae3632c15593d4b084a6bbb985966f20fed93d, and latest_stable is still 1.9.0. A release candidate whose provider maps LAGOON to lagoon() is therefore published with a prestate hash; the deployer check in the mitigation should accept a hash under a release whose provider.rs maps LAGOON to lagoon(), and 1.10.0-rc.1 is one.",
+   "sources": [
+    {"url": "https://raw.githubusercontent.com/ethereum-optimism/optimism/kona-client/v1.9.0/rust/kona/bin/client/src/fpvm_evm/precompiles/provider.rs", "supports": "LAGOON mapped to karst() and accelerated_karst(); test asserting it"},
+    {"url": "https://raw.githubusercontent.com/ethereum-optimism/optimism/kona-client/v1.10.0-rc.1/rust/kona/bin/client/src/fpvm_evm/precompiles/provider.rs", "supports": "LAGOON mapped to lagoon() and accelerated_lagoon()"},
+    {"url": "https://raw.githubusercontent.com/ethereum-optimism/optimism/72207294/rust/op-revm/src/precompiles.rs", "supports": "node maps LAGOON to lagoon()"},
+    {"url": "https://raw.githubusercontent.com/ethereum-optimism/superchain-registry/main/validation/standard/standard-prestates.toml", "supports": "0x03e5a548...37c9 is cannon64-kona-interop of 1.9.0; latest_stable 1.9.0; a 1.10.0-rc.1 entry exists"},
+    {"url": "https://docs.optimism.io/notices/upgrade-22", "supports": "Lagoon activation 1799683201; prestate hashes to be added; ZK game on January 14, 2027"},
+    {"url": "https://rpc.mevblocker.io and https://gateway.tenderly.co/public/mainnet eth_call gameArgs(uint32) 9 at block 26,532,513", "supports": "prestate 0x03e5a548...37c9 on all three factories"}
+   ]
+  }
+ ],
+ "clearedSpotChecks": [
+  {
+   "check": "H1, arithmetic. Multi-limb division behind DIV, MOD, SDIV, SMOD, ADDMOD and MULMOD in ruint 1.18.0 (Base range program), 1.19.0 (Base node) and 1.20.0 (kona-client 1.9.0 and every other node build of this unit), on operands built for each rare arm and for the shapes src/libraries uses (FullMath.sol:24 and :48 with modulus 2^256-1, SqrtPriceMath.sol:252 with modulus 2^96, moduli 2^128 and 10^6). Harness: the handler bodies of revm-interpreter (i256.rs included from the crate) linked against each ruint version, 219,172 vectors (seed 4102), expected words from Python integers. The harness was measured with an instrumented copy that counts arms and with planted faults.",
+   "agrees": true,
+   "note": "Route: crates fetched afresh from static.crates.io, sha256 equal to the cksum of index.crates.io for 1.18.0, 1.19.0 and 1.20.0; my own Rust program calling Uint::wrapping_div, wrapping_rem, add_mod and mul_mod directly (no revm code linked); my own generator (seed 4141) that builds add-back operands from the exact condition qhat > true digit and checks each with Python integers before use, at divisor lengths 3 and 4 limbs, with and without a normalisation shift, at quotient digit positions 0 and 1, plus 512 bit mulmod numerators with remainder near the modulus, overflow-shaped numerators and the FullMath moduli; expected words from Go math/big. Observed: 0 mismatches in 285,680 vectors for all three versions. Harness measured with 5 faults planted in a copy of 1.20.0: removed quotient decrement in add-back, carry-in 1 in the add-back sum, add-back skipped on the shifted path, and a dropped bit in the cross-128 carry of wrapping_shr are caught; a dropped bit in overflowing_shr is missed because U256 shifts do not call that function (dead code for this width). What this cannot catch: a fault in the second correction of div_3x2 or div_2x1 that needs a 64 bit coincidence, which my generator does not direct. Grade I give: [B] (two implementations that share no code, ruint on x86-64 and Go math/big, agree); it does not cover the MIPS64 or RISC-V builds the proof programs run. The researcher's result agrees."
+  },
+  {
+   "check": "H1 for Base. The ZK range program pins ruint 1.18.0 and the node ruint 1.19.0 under the same revm-interpreter 42.0.0 (same checksum, and its arithmetic.rs, bitwise.rs and i256.rs are byte identical to those of 43.0.1). ruint 1.19.0 rewrote the 256 bit shifts and the comparison. Are SHL, SHR, SAR, LT, GT, SLT and SGT the same for all operands in both versions. Method: z3 4.12.6 bit vector models written line by line from src/bits.rs and src/algorithms/mod.rs of each version, for every shift below 256, the range the handler admits.",
+   "agrees": true,
+   "note": "Route: the compiled crates where the researcher used solver models of the source. The same Rust program runs <<, >>, arithmetic_shr and cmp of 1.18.0, 1.19.0 and 1.20.0 with the shift guard of revm-interpreter 43.0.1 bitwise.rs (shift < 256, else 0 or the sign fill) and the sign-then-unsigned compare of its i256_cmp, against Go math/big. Every shift amount 0 to 300 plus 2^64, 2^64+1, 2^255 and 2^256-1, on 39 pattern and random words, and every bit position 0 to 255 with shifts i-1, i, i+1, 64-(i mod 64), 255-i on three words each; 120,000 comparison vectors including equal and adjacent pairs and the sign boundary. Observed: 0 mismatches. Planted fault P3b (one bit dropped from the cross-128 carry of wrapping_shr in 1.20.0) caught on 2,799 vectors. This is a sample over operand words, exhaustive only over shift amounts; the researcher's z3 proof covers all words. Grade I give: [B]. The researcher's result agrees."
+  },
+  {
+   "check": "H2 for OP Mainnet. One mined PoolManager swap tied to Ethereum: transaction 0x0bbad5e68f94255d85e6b1db576efb3a186f5875688ba89138ba27b40d247ed0 in block 160,230,318, pool 0xc68a16ae9f4ef1f071d2e14e76d50990728c14f2ea46e28c995a173735068310, exact input, currency0 for currency1.",
+   "agrees": true,
+   "note": "Route: my own keccak (checked against cast keccak on 6 inputs including the 135 and 136 byte padding edges), RLP and Merkle walker; Ethereum read at finalized block 26,532,449 (hash 0xaaa53645...fd15) from ethereum-rpc.publicnode.com (reth/v2.11.0-b9abbcc) and rpc.mevblocker.io (Geth/v1.17.10), equal answers. OptimismPortal 0xbEb5Fc57... (address from superchain-registry op.toml) names factory 0xe5965ab5... and respectedGameType 9; the AnchorStateRegistry 0x23b2c629... also returns 9. Game 21,711 (0xf177be1c...312a, type 9, l2SequenceNumber 1,796,059,413, status 0, created by 0xc27ba3e0...5be0) has extraData 0x01 || timestamp || chain id 10 || output root and rootClaim 0x6023d0fd...b81f = keccak of that preimage. The output root 0x381ca8fc...98ca recomputes from header 160,230,318 (hash 0xad9066c0...2d54 recomputed from its 21 fields, same hash from optimism-rpc.publicnode.com) and the L2ToL1MessagePasser storage root proven by account proof from optimism.drpc.org (equal to withdrawalsRoot). Header 160,230,317 links by parentHash. Proofs against both state roots give slot0, fee growth 0 and 1 and liquidity of the pool; the PoolManager code hash 0xa17a06da...c5e4 equals keccak of the served code. Post-swap sqrtPriceX96 3211345595603221209201991, tick -202279 and liquidity 42950934963075 equal the Swap log (the only pool log in the block). My own transcription of the single exact-input step from the proven pre-swap words gives the same price, amount out 182,089 and the proven fee growth word 463377818665416069872222924920582538247939. Grade I give: [A] in the sense of a mined transaction through the path whose storage words chain by proof to a claim posted on Ethereum; that claim is in an unresolved permissionless game, so it is the creator's attestation, not a settled root, and no consensus signature was verified. The researcher's result agrees."
+  }
+ ],
+ "replication": {
+  "disagreements": 0,
+  "faultPlanted": "In an in-memory copy of the researcher's scripts/verify2.py (the second verifier behind the seven [A] ties), the protocol fee nibble in the third writing of the swap step was taken from the wrong direction: pf = (be['pf'] >> 12) if z else (be['pf'] & 0xfff). Run on out/tie-10.json against the live endpoints.",
+  "faultCaught": false,
+  "regrades": [
+   "cleared[18] [B] -> [C]: the agreement of tools/opdiff/v4math.py with the exact integer transcription is two writings by this review from the same source, and the second verifier's measure is faults its author planted; no implementation outside the review is involved. The outside support of the swap math is the seven mined swaps of cleared[7] to cleared[13], not this item.",
+   "cleared[4] stays [B] with a scope note: the agreement is of ruint built for x86-64 with Python integers (and, in this replication, Go math/big); the proof programs run MIPS64 (kona-client in Cannon) and RISC-V (Base range program) builds, which neither the researcher nor I ran."
+  ]
+ },
+ "leads": [
+  {
+   "chainIds": [10, 8453, 130, 7777777, 480, 57073, 1868],
+   "lens": "L2",
+   "question": "Add a tie whose pool has an asymmetric protocol fee (the two 12 bit halves of slot0's protocolFee differ), or a synthetic in-memory record with such a word, to the second verifier's fault set, and plant the direction swap of the protocol fee nibble.",
+   "why": "All seven ties have a symmetric protocol fee (125/125 on OP Mainnet and Base, 0 on the other five), so verify2.py passes with the nibble taken from the wrong direction (faults caught 15 of 15 and the base check OK with the fault in place). A transcription error of that kind would go unseen in every tie of this cycle.",
+   "priority": "medium"
+  },
+  {
+   "chainIds": [10, 130, 57073],
+   "lens": "L6",
+   "question": "Map prestate 0x034589520fac03115a1d2f1dc8ae3632c15593d4b084a6bbb985966f20fed93d (cannon64-kona-interop of 1.10.0-rc.1 in standard-prestates.toml) to the kona-client tag, and check that gameArgs(9), or the factory of type 10 after the 14 December 2026 migration, names it or a later Lagoon release before 1799683201.",
+   "why": "Finding 1 depends on governance installing a Lagoon prestate; a candidate hash is already published, and the deployer check should name it.",
+   "priority": "medium"
+  }
+ ]
+}

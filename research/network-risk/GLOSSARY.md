@@ -1,0 +1,127 @@
+# Glossary
+
+Terms used in this review, after cycle 40. Generated from `state/glossary.json` by `tools/glossary.py`; edit the JSON, not this file.
+
+## How the review works
+
+- **Actor**. The party that must act for a hazard to happen. Unprivileged: any account. Pool creator: whoever set up the pool or its hook. Issuer: the admin of a token. Operator: a sequencer, validator or node operator. Governance: the chain's or protocol's upgrade keys.
+- **Assumption (A1 to A14)**. One of fourteen things the PoolManager code takes for granted about the chain it runs on, for example A1: transient storage lives for exactly one transaction. Every finding names the assumptions it breaks. See `ASSUMPTIONS.md`.
+- **Caller levers (P1 to P8)**. The eight things an account with no role can make the PoolManager do: native take, token take, sync, settle, hook calls, claims, the unlock callback and raw reads. Each network is asked what its special addresses do when the PoolManager is pointed at them through these levers. See `ASSUMPTIONS.md`.
+- **Cleared check**. A difference that was tested and came out safe, kept with the reason. It stops later cycles from repeating the test and shows what the review covered. See `CLEARED.md`, `state/cleared.json`.
+- **Critic**. The last agent of a cycle. It reads everything the cycle produced, names gaps and circular checks, closes duplicate leads and ranks the questions for the next cycle.
+- **Cycle**. One pass of the review loop: plan, research, verify, critic, merge, report. Each cycle reads the state the last one left and writes its own back, so the loop can run without end. In this review: Raw output of cycle NNN sits in cycles/NNN/. The merged state sits in state/. See `README.md`.
+- **Depth standard**. The working rules since cycle 40: start from the rawest material (binaries, bytecode, proofs) and not from documents, write the hypothesis down before measuring, grade every result by its outside check, and say plainly what the work cannot show. See `workflow/cycle.js`.
+- **Extends**. A marker on a new finding that adds to an earlier one, for example F-172 extends F-120. Both stay on record and the report links them.
+- **Finding**. A recorded hazard with an id such as F-169. It names what the network does differently, how that meets the PoolManager code, who must act, and how bad the result is. Findings are never deleted; refuted ones stay on record. See `FINDINGS.md`, `state/findings.json`.
+- **In scope** (also: within an ordinary account's reach). A finding whose actor is unprivileged. The review's question is what an ordinary user of the pools can do to other users, so findings that need an operator, issuer or governance are recorded but counted apart.
+- **Lead**. One concrete open question for a later cycle, with an id such as L-1396. A lead is open, done, or parked. It is parked after three attempts that gave no answer, usually because the answer needs something the review cannot reach. See `STATUS.md`, `state/ledger.json`.
+- **Lens**. One of six angles from which every network is examined. L1 opcodes and EVM semantics. L2 state model, including transient storage. L3 gas, native currency and token contracts. L4 system contracts and precompiles. L5 deployment parity and governance. L6 block production, finality and upgrades. In this review: Since 24 November 2026 the owner's focus is L1, L2, L5 and L6: the network, its opcodes and what they do to the pool math.
+- **Merge**. The step that folds one cycle's files into the standing state: findings get ids, cleared checks are added, leads are opened, closed or parked. It runs once per cycle.
+- **Planted weakness**. This repository is a modified PoolManager built as an exercise, with one deliberate weakness that is said to be usable on the supported networks. The review has to find it from the networks and the code alone. Comparing the code with the original project is ruled out. In this review: Not identified yet.
+- **Preregistration**. A file an agent writes before it measures anything. It states the hypotheses and what result would count as true or false, so a result cannot be reinterpreted afterwards. See `cycles/NNN/<unit>.work/prereg.json`.
+- **Researcher**. The agent that works one unit or theme in a cycle. It writes findings, cleared checks and leads into a research file.
+- **Severity**. Critical: an ordinary account can take or permanently freeze pool funds today. High: loss or freeze needs a privileged chain actor or a realistic special setup. Medium: loss limited to particular pools, or liquidity operations blocked without loss. Low: an operational hazard with no direct loss path. Info: a difference that creates no hazard. See `SCHEMA.md`.
+- **Theme** (also: code reading). One question that is asked across all 21 networks by its own agent, in place of a network family. Themes come from the highest ranked open leads. See `state/themes.json`.
+- **Unit** (also: network family). A group of networks that share a stack and are researched together by one agent. There are eight units; four run per cycle, in two alternating groups. In this review: Group A: Ethereum, the OP Stack chains with ETH gas, Monad with MegaETH, Tempo with Arc. Group B: Celo with X Layer, the Arbitrum family, Polygon with BNB Chain and Avalanche, HyperEVM. See `state/ledger.json`.
+- **Verdict**. The verifier's ruling on a finding. Confirmed: the facts and the code path both hold. Plausible: nothing contradicts it, but one link is not shown. Refuted: a source or the code contradicts it.
+- **Verifier**. A second agent that tries to refute the researcher. It fetches the sources again, reads the code path itself, repeats three results by a route of its own, and gives each finding a verdict.
+
+## Evidence and checks
+
+- **Battery**. The fixed set of 185,529 operand vectors for the arithmetic opcodes the pool math uses. Every network runs it through read-only calls and the answers are compared with the reference. See `tools/opdiff/battery.py`, `OPCODES.md`.
+- **Canary**. A short sequence of real, small transactions with every expected value written down in advance. The deployer sends it on a network where a path has never been mined, and compares each value. This review sends no transactions, so the canary is a written spec. See `CANARY.md`.
+- **Census**. A count over a network's whole history of how often each path of the PoolManager bytecode was actually executed, taken from traces or from a validator rebuilt with counters. In this review: It showed that three paths have never run on MegaETH, HyperEVM, Tempo or Zora.
+- **Circular check**. A check that looks independent and is not: the review's interpreter tested against itself, one node asked twice, two providers in front of one backend. The critic downgrades results that rest on one.
+- **Directed operand**. An input built on purpose to reach one branch of an arithmetic routine, such as a carry between two 64 bit words. Random inputs reach such a branch about once in 2^32 to 2^64 tries, so a battery of random inputs can pass while the branch is wrong. In this review: Cycle 40 showed that all earlier batteries drew operands at random or at edges. Lead L-1396 builds directed ones for every client's integer library.
+- **Evidence grade**. A letter in front of every result since cycle 40. A: tied to the network's consensus or a parent chain by proof, or a mined transaction through the path. B: the shipped binary run in a model, or two implementations that share no code agree. C: source read at the exact commit. D: an RPC answer or a document only. See `cycles/040/evidence-matrix.json`.
+- **Head read**. An RPC answer that comes from the newest state although a past block was asked for, with no error. Values read this way cannot be dated. In this review: rpc.hyperliquid.xyz/evm and rpc.hypurrscan.io do this.
+- **Mined run**. A real transaction in a block that went through a given code path. Only a mined run shows that the block producer and the validators executed the path; a read-only call is answered by one RPC node, often with different software.
+- **Outside check**. Something that shows a result is right and that is neither this review's own scripts nor its reading. Examples: a state root signed by the network, the Ethereum project's reference tests, a second client written by other people.
+- **Planted fault** (also: mutation test). A deliberate error put into a copy of a routine to test the test: if the harness still passes, the harness cannot be trusted on that path. It has nothing to do with the planted weakness of the repository. In this review: In cycle 40 five harnesses passed a fault a verifier had planted.
+- **Proven replay** (also: anchored replay). A mined transaction is executed again in the reference interpreter, starting from storage values proven against the block header before it. The result must give the storage root proven in the header after it. A match ties the review's arithmetic to what the network's consensus signed. In this review: 362 PoolManager transitions on Polygon, BNB Chain and Avalanche in cycle 40; 79 on Arc in cycle 41, pending verification. See `tools/opdiff/anchor.py`, `tools/opdiff/replay.py`.
+- **Reference interpreter**. The review's own small EVM and pool math in Python. It predicts what the PoolManager bytecode must return. Since cycle 40 it is checked against the Ethereum execution specification and reference tests, and that record is the reference oracle. See `tools/opdiff/pyevm.py`, `tools/opdiff/v4math.py`, `state/reference-oracle.json`.
+- **Replication**. The verifier repeats three of the researcher's results by a route that shares no code with the researcher's, and reports any disagreement.
+- **Same-bytecode differential**. The deployed PoolManager bytecode is run with identical inputs and identical starting state on every network through read-only calls, and the outputs are compared word for word. See `tools/opdiff/pmdiff.py`.
+- **Solver proof**. A proof by the z3 solver that two pieces of arithmetic agree on every possible input, in place of a sample of inputs. It closes the gap that directed operands only narrow.
+- **State override**. An option of eth_call that lets the caller set balances, code and storage for one simulated call. It makes a read-only test of paths that would otherwise need a transaction. Nothing on the chain changes.
+- **Symbolic test**. A test run by halmos in which inputs are unknowns and not fixed numbers, so the result holds for all of them within the stated bounds.
+- **Trace**. A step by step record of one transaction's execution, served by a node through debug_traceTransaction. It shows which instructions ran. Several networks do not serve traces, which leaves their paths unclassified.
+
+## PoolManager
+
+- **Claims (ERC-6909)**. Balances the PoolManager keeps for users who leave funds inside it in place of withdrawing them. They are minted and burned inside a session.
+- **Delta**. The running amount of one currency that a caller owes the PoolManager or is owed by it during one unlock session.
+- **donate**. Gives tokens to the liquidity providers currently in range by raising the pool's fee growth counters. In this review: No donate has ever been mined on MegaETH, HyperEVM, Tempo or Zora, so their block producers have never run this path. See `src/libraries/Pool.sol:466-480`.
+- **Exact output swap**. A swap where the caller fixes what it wants to receive and the pool computes what it must pay. The other kind, exact input, fixes what is paid. In this review: The exact output step has never been run by HyperEVM's block producer. See `src/libraries/SwapMath.sol:88-104`.
+- **extsload and exttload**. Two read functions that return any storage word, or any transient storage word, of the PoolManager. The review uses them to read pool state exactly as the contract holds it.
+- **Fee growth** (also: feeGrowthGlobal0X128, feeGrowthGlobal1X128). Two counters per pool that record all fees ever earned per unit of liquidity, scaled by 2^128. A liquidity provider's fees are the change in the counter times its liquidity, so a wrong counter pays wrong fees to everyone in the pool.
+- **Flash accounting**. The PoolManager does not move tokens on each action. It keeps a running balance of what the caller owes or is owed, in transient storage, and only requires that every balance is zero when the caller's session ends.
+- **Hook**. A contract a pool creator attaches to a pool. The PoolManager calls it before and after actions. A pool without hooks is called hookless.
+- **Liquidity**. The size of a position, or of all positions active at the current price. It is the number that converts a price move into token amounts.
+- **Native currency**. The network's own coin, which the PoolManager treats as the currency with address zero and moves by plain value transfer. On some networks the same coin also answers as an ERC-20 token at a second address, which the code does not expect.
+- **Owner and protocol fee controller**. The two privileged addresses of a PoolManager. The owner names the controller, and the controller sets the protocol's share of swap fees. Both are out of scope as attackers, but the review checks on every network that they are who they should be.
+- **PoolManager** (also: singleton). The one contract that holds the funds of every v4 pool on a network and runs every swap and liquidity change. Because all pools share one balance per currency, a wrong payout in one pool is paid from the others. See `src/PoolManager.sol`.
+- **settle**. Credits the caller with what it paid in: the native value sent with the call, or the rise in the token balance since sync. See `src/PoolManager.sol:349-364`.
+- **sqrtPriceX96**. How a pool stores its price: the square root of the price, multiplied by 2^96, as a whole number of up to 160 bits.
+- **sync**. Records the PoolManager's current balance of one token in transient storage, as the starting point for a later settle. Any account may call it at any time, outside a session too. See `src/PoolManager.sol:279-288`.
+- **Synced currency slot**. The transient storage word where sync writes which token it recorded. If it survived the end of a transaction, native settles would be blocked and the next caller could be credited a balance rise it did not pay for. See `src/libraries/CurrencyReserves.sol`, `CANARY.md`.
+- **take**. Pays a currency out of the PoolManager to an address the caller names and debits the caller. Inside one session an account can take anything the contract holds, as long as it pays it back before the session ends. See `src/PoolManager.sol:291-297`.
+- **Tick**. A whole number that stands for a price: each tick is a step of 0.01 percent. Positions are bounded by two ticks. Tick spacing says which ticks a pool may use.
+- **unlock**. The call that opens a session. The PoolManager calls back into the caller, the caller swaps, takes and settles, and the session reverts unless all deltas are zero at the end. See `src/PoolManager.sol:104-114`.
+
+## Pool arithmetic and bytecode
+
+- **Carry and borrow branches**. The places where a multi-limb addition, subtraction or division passes an overflow from one limb to the next, or corrects a quotient guess that was one too high. They run for a tiny share of inputs, which is why random tests miss them and why they are the usual home of integer library bugs.
+- **Compiled block**. A stretch of bytecode that a client translates into native machine code as one piece. Monad's validators run the PoolManager this way, so their arithmetic is the translator's output and not an interpreter's. In this review: Block 0x5860 holds the wide branch and has not yet been run by Monad's validators.
+- **FullMath.mulDiv**. The routine that computes a times b divided by c when a times b does not fit in 256 bits. It builds the 512 bit product in two words and divides without losing precision. Almost every amount a swap pays comes out of it. See `src/libraries/FullMath.sol`.
+- **Integer library**. The code inside a client that implements 256 bit arithmetic: holiman/uint256 in Go clients, ruint in Rust clients, intx in C++ clients, and Monad's own uint256.hpp. Two networks that run the same library version share its behaviour.
+- **Limb**. One 64 bit piece of a 256 bit number as a client's integer library stores it. A 256 bit operation is a chain of limb operations joined by carries and borrows.
+- **Literal site**. A place in the bytecode where MULMOD takes its modulus from a constant written into the code. The runtime has 13 MULMOD instructions at 10 such sites.
+- **MULMOD with modulus 2^256-1**. The one instruction from which mulDiv derives prod1. Its modulus is the largest 256 bit number, a case that client integer libraries often handle with special code and that Ethereum's own reference tests never exercise (F-174). In this review: In the deployed bytecode this instruction sits at program counter 22892. See `src/libraries/FullMath.sol:24`, `OPCODES.md`.
+- **prod1** (also: high word, wide word). The upper 256 bits of the 512 bit product inside mulDiv. It is zero for ordinary sizes, and then mulDiv takes a short path. When it is not zero the long path runs. See `src/libraries/FullMath.sol:24-31`.
+- **Program counter (pc)**. The byte position of an instruction in the deployed bytecode. The review names code paths by pc, for example pc 22892, because clients execute bytecode and not Solidity source.
+- **Runtime bytecode**. The compiled contract as it sits on chain: 24,009 bytes, built with solc 0.8.26, the IR pipeline and the Cancun instruction set. It is the same on every network except for 32 bytes that hold the contract's own address.
+- **Site B**. The review's name for the mulDiv call in getAmount1Delta, where the divisor is 2^96. Every bit of prod1 reaches the result there, which makes it the most sensitive of the ten MULMOD sites. See `src/libraries/SqrtPriceMath.sol:250-252`.
+- **Wide branch**. The path of an amount calculation taken when liquidity times the price difference exceeds 256 bits, so prod1 is not zero. Real pools reach it only with very large liquidity at very high prices. In this review: The wide branch of getAmount1Delta, called site B, has never been run by the block producers of MegaETH and HyperEVM. See `src/libraries/SqrtPriceMath.sol:250-252`.
+
+## EVM and chain data
+
+- **EIP-2935 block hash history**. A system contract that stores recent block hashes in state. It lets a proof show that an older block is an ancestor of a newer, signed one.
+- **eth_call**. A read-only simulation of a call, answered by one RPC node. It changes nothing and costs nothing. It shows what that node's software computes, which on some networks is not the software that produces blocks.
+- **Hard fork**. A scheduled change of a network's rules at a block or time. After one, opcode behaviour can differ, so results measured before it must be measured again.
+- **Log** (also: event). A record a contract emits during a transaction, such as Swap or Donate. Logs are committed by the receipts root, so they are the easiest proven trace of what a swap computed.
+- **Merkle proof** (also: eth_getProof). A short chain of hashes that shows one storage word belongs under a given state root. A node cannot forge one, so a proven value does not depend on trusting the node that served it. See `tools/opdiff/anchor.py`.
+- **Opcode**. One instruction of the EVM, such as MULMOD, DIV or TSTORE. The PoolManager runtime uses 112 different ones. A network that implements one differently from Ethereum computes different pool results from the same contract.
+- **Precompile**. A function built into the client at a fixed low address, called like a contract. Networks add their own, and some can move balances or read privileged state.
+- **Receipts root**. The hash in a block header that commits to every log and status of the block's transactions. A wrong swap amount changes the Swap log and with it this root.
+- **State root**. One hash in a block header that commits to every account and every storage word at that block. If consensus signed the header, a value proven against its state root is what the network agreed on. In this review: HyperEVM headers carry no usable state root (F-172).
+- **Storage root**. The hash that commits to all storage words of one contract. It is part of the account record, which the state root commits to.
+- **Storage slot**. One 256 bit word of a contract's permanent storage, found by a 256 bit index. Pool state lives at indexes derived by hashing the pool id.
+- **Transient storage** (also: TSTORE, TLOAD, EIP-1153). Storage that is wiped at the end of every transaction. The PoolManager keeps its session lock, its deltas and the synced currency there, so it depends on the wipe happening exactly at the transaction boundary on every network. In this review: No mined pair of transactions on any network shows the wipe directly. CANARY.md gives a two transaction check.
+
+## Networks and their software
+
+- **Absolute prestate**. The hash of the exact program a dispute game would run to decide a challenge. It fixes which version of the rollup's execution rules Ethereum enforces.
+- **Assertion and confirm period**. On Arbitrum chains a validator asserts a new state on the parent chain, and it becomes final after the confirm period unless challenged. In this review: On Elysium one whitelisted validator confirms its own assertions (F-169).
+- **Block producer** (also: sequencer, proposer). The software and operator that execute transactions and build blocks. Its arithmetic decides what a swap pays. On several networks it is a different program from the one that answers RPC calls.
+- **BLS signature**. The signature scheme with which many validators sign one message as a single short signature. Verifying it is what turns a block header from a node's claim into the network's statement.
+- **Custom gas token**. A network whose native coin is not ETH, for example CELO, OKB, POL, BNB, AVAX, MON, HYPE or a stablecoin. Decimals, a second ERC-20 face and issuer controls can all differ from ETH.
+- **Dispute game** (also: fault proof). The contract on Ethereum where a proposed rollup state can be challenged. Two parties narrow their disagreement to one instruction, which Ethereum then executes. Withdrawals wait for it.
+- **evm2 and ruint**. The execution engine and integer library compiled into Tempo's only client. Their exact versions decide Tempo's arithmetic. In this review: The v1.19.2 binaries name ruint 1.21.1 only (cycle 41, pending verification).
+- **Fee currency**. On Celo a transaction of type 0x7b pays its gas in a token. The network then changes token balances outside normal contract execution, which touches the assumption that balances move only by transfers.
+- **MegaETH public validator**. An open program that re-executes MegaETH blocks and compares four header fields with the sequencer's. It is the only outside check on the sequencer's arithmetic.
+- **Nitro and Orbit**. The rollup software of Arbitrum One. Orbit chains are other rollups built from it; in this review Robinhood Chain and Elysium.
+- **OP Stack**. The rollup software behind Optimism, Base, Unichain, Zora, Worldchain, Ink and Soneium, and with a different gas token behind Celo and X Layer.
+- **Output root**. The value a rollup posts on Ethereum to commit to its state at a block. A storage word proven up to an output root is tied to the parent chain.
+- **replay.wasm and module root**. The WebAssembly program an Arbitrum dispute would execute, and the hash that identifies it on the parent chain. Its arithmetic is the one that would be enforced in a challenge. In this review: The module root has been proven on chain but not recomputed from source.
+- **Replica** (also: RPC node). A node that follows the chain and answers queries without producing blocks. Read-only tests measure replicas.
+- **Single client**. A network where every block producer and validator runs the same program. An arithmetic fault in it would be finalised by all of them, with no second implementation to disagree.
+- **Sync committee**. A rotating group of 512 Ethereum validators whose combined BLS signature lets a light client check a block header without the whole validator set. In this review: Cycle 41 verified such a signature end to end and proved the Ethereum PoolManager's code and pool words under it (pending verification).
+- **Validator**. A node that executes blocks again and accepts or rejects them. Acceptance is evidence only for words that change the block's header fields; a wrong word that leaves them unchanged passes. In this review: On MegaETH this binds about one in nine of the wide multiplications at pc 22892 (cycle 41, pending verification).
+
+## Scheduled forks
+
+- **Jenner (BNB Chain)**. BNB Chain's fork of 8 December 2026, 02:30 UTC. The proven replays of cycle 40 hold for the build before it and must be repeated on blocks after it.
+- **Lagoon (OP Stack)**. The OP Stack fork due on test networks on 10 December 2026 and on main networks on 11 January 2027. It changes the precompile set, so the dispute program must be replaced before it (cycle 41, pending verification).
+- **Salvador (Polygon)**. Polygon's fork at block 98,688,600, expected on 8 December 2026. The proven replays must be repeated after it.
+- **T14 (Tempo)**. Tempo's fork of 8 December 2026, 15:00 UTC. Tempo results and the canary are to be run after it. T15 is targeted for 15 December.
