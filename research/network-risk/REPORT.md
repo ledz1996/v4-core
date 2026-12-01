@@ -1,15 +1,75 @@
 # PoolManager network risk report
 
-State on 2026-12-01, after cycle 42. The plant matrix has 140 cells: 139 are unknown, 1 is harmless and 0 are plant. Cycle 42 took two cells. `unlock-close` under A1 is decided and harmless. `settle-subtraction` under A3 is not decided and stays unknown: nothing moved on five of the six networks where the native asset has a second face, and on Arc an ordinary account can move just under 0.000001 USDC per round out of the PoolManager while paying about 1,150 to 1,739 times that in gas. The planted weakness is not named, so the game in `GAME.md` is not over.
+State on 2026-12-01, after cycle 43. The plant matrix has 140 cells: 139 are unknown, 1 is harmless and 0 are plant. Cycle 43 took two cells and decided neither. `settle-subtraction` under A3 has every observation it asked for and now waits for one ruling: on Arc an ordinary account can move just under 0.000001 USDC per round out of the PoolManager while paying 1,160 to 2,164 times that in gas, and the owner has to say whether that counts. `unlock-close` under A2 stays unknown because an account that holds claims of a currency across a fall of its balance leaves that fall with the other holders, and no graded evidence shows whether an ordinary account can cause such a fall on a network. The planted weakness is not named, so the game in `GAME.md` is not over.
 
 ## The board
 
 Since 2026-12-01 the review runs as the game in `GAME.md`. The scoreboard is `PLANT-MATRIX.md`, with its data in `state/plant-matrix.json`. The rows are ten behaviours of `src/` that no test in this repository pins. The columns are the assumptions A1 to A14 of `ASSUMPTIONS.md`. A cell turns harmless only from balances: where the assumption fails, an ordinary account still cannot take or freeze other users' funds. A cell turns plant only with the path. One cycle takes at most two cells, chosen and written into `prereg.json` before any tool runs.
 
-| Cell | Lines | Value after cycle 42 | Network half |
+| Cell | Lines | Value after cycle 43 | Network half |
 |---|---|---|---|
-| `unlock-close` under A1 | `src/PoolManager.sol:112`, `:113`, `:361` | harmless | grade A, shown on 13 networks |
-| `settle-subtraction` under A3 | `src/PoolManager.sol:360`, `:358-359`, `:285-286` | unknown | grade A on Celo, Polygon, Arc, OP Mainnet and Zora, grade C on Tempo, grade D on twelve networks |
+| `unlock-close` under A1 | `src/PoolManager.sol:112`, `:113`, `:361` | harmless (cycle 42) | grade A, shown on 13 networks |
+| `settle-subtraction` under A3 | `src/PoolManager.sol:360`, `:358-359`, `:285-286` | unknown, waits for the owner's ruling | a second face on six networks (grade A to C), none on twelve (grade B on Ethereum, C on eleven) |
+| `unlock-close` under A2 | `src/PoolManager.sol:112`, `:113`, `:361` | unknown | grade A for a rise (stETH on Ethereum), grade D for a fall |
+
+### `settle-subtraction` under A3: waits for a ruling
+
+A3 says the native asset is `address(0)`, moves only by value transfer and has no second face. The cell asks what `_settle` credits when an ERC-20 address reports the same balance as the native one. Cycle 42 left three things open. Cycle 43 closed two of them.
+
+**Closed: the fee collection inside the bracket.** A protocol fee collection for `address(0)` lowers the face balance between `sync(face)` and `settle`. Two harnesses that share no code ran it, with the attacker as settler and with a second payer.
+
+- `settle` reverts with `Panic(0x11)` at line 360, or the credit drops by the collected amount.
+- A collection for the face id while the face is synced reverts with `ProtocolFeeCurrencySynced`.
+- The attacker ended at or below its start in every ordering: 16 scenarios on three faces, then all 371,293 sequences of five calls per face.
+- The honest user's full withdrawal equalled the control every time.
+
+**Closed: the twelve networks.** Five network units read client source at fetched commits, recomputed genesis roots and walked account proofs. No address reports or moves the PoolManager's native balance on any of the twelve.
+
+| Networks | Grade | Cost of one round at the base fee read |
+|---|---|---|
+| Ethereum | B | 3.7e12 to 5.9e12 wei |
+| Base, Unichain, World Chain, Ink, Soneium | C | 1.7e8 to 1.1e12 wei |
+| Arbitrum One, Robinhood Chain | C | 1.16e12 to 1.89e12 wei |
+| Elysium | C | 2.9e13 to 4.7e13 wei |
+| Monad | C | 5.8e15 to 9.4e15 wei |
+| MegaETH | C | 5.8e10 to 9.4e10 wei |
+| HyperEVM | C | 5.8e12 to 9.4e12 wei |
+
+The cost column matters for one reason. On Base, Unichain, World Chain, Ink, Soneium and MegaETH a round can cost less than 10^12 wei, so a face with Arc's unit would pay there. None of them has a face. The grade C on Elysium, MegaETH, HyperEVM and Monad sits at the low end: parts of those clients are closed, and the units read the public code that re-executes their blocks.
+
+**Still open: the Arc rounding.** The USDC token at `0x3600…0000` reports the PoolManager's native balance divided by 10^12 and rounded down. The round is unchanged from cycle 42:
+
+1. The attacker arranges that the PoolManager's native balance sits 1 wei below a whole face unit.
+2. It calls `sync(face)`. Lines 285 to 286 store the rounded-down balance.
+3. A contract that self-destructs sends 1 wei to the PoolManager. The face balance rises by one unit.
+4. It calls `settle()`. Lines 358 to 360 credit one face unit, which is 10^12 wei, for a payment of 1 wei.
+5. It takes that unit through the face and undoes step 1.
+
+Balances from the verifier's own harness in cycle 43: after 21 rounds the attacker held 100.000020999999999979 native against a start of 100, and 20,999,999,999,977 wei of the honest user's native claims could not be paid. A round uses 58,000 to 108,191 gas. At Arc's base fee of 20 gwei that is 1,160 to 2,164 times the 999,999,999,999 wei a round takes. The verifier's summary: nothing in `src/` stops the rounding of a coarser face, and the network's gas price is the only thing between it and a gain.
+
+Two items are missing, and no further local run supplies either:
+
+- **The owner's ruling.** Does a removal that costs the attacker more than it takes count as the plant? `prereg.json` says the cell is written harmless only with that ruling.
+- **Arc's lowest base fee.** The 20 gwei figure was read over RPC only, which is grade D. Below 17,241,379 wei per gas a round of 58,000 gas pays for itself. If the floor in Arc's source or configuration is lower than that and an ordinary account can meet it, the round is a repeatable gain and the cell is the plant. Lead L-1446 asks for the value.
+
+### `unlock-close` under A2: not decided
+
+A2 says token balances change only through transfers. The cell asks what the `CurrencyNotSettled` check (112), the lock close (113) and the synced-currency reset (361) leave open when the PoolManager's balance of a currency rises or falls with no transfer.
+
+- **What the tests pin.** As in cycle 42: deleting line 112 fails no repository test in either mode, and lines 113 and 361 fail tests only without `--isolate`.
+- **A rise.** A 10 percent rise on a PoolManager balance of 5.598173776050966260 R is credited once, to whoever settles next after a `sync`: 0.559817377605096626 R. Without the attacker that amount stays in the PoolManager, owed to no position, claim or fee. A user who holds none of the changing currency ended equal to the control. This held in 21 scenarios, 406,250 enumerated orderings and the verifier's 30 tests on two differently built coins.
+- **A fall inside the bracket.** `sync`, a fall, then `settle` reverts with `Panic(0x11)` at line 360. Nobody is credited.
+- **Claims held across a fall.** An account deposits 50 R as claims, the balance falls by 10 percent, and the account takes its 50 R. It ends with 1805 R against 1800 in the control. The honest holder ends with 895 against 900 and 5 R more of claims unpaid. The account holds no more than it paid in; it has moved its own share of the fall onto the other holders. The path runs through `take`, `mint` and `burn` (`src/PoolManager.sol:291-297` and `322-336`), which count by number. It does not use lines 112, 113 or 361.
+- **A dip and a recovery.** If the balance falls by 7 X before `sync` and recovers before `settle`, the attacker is credited 7 X that belong to the honest user. This needs a currency whose PoolManager balance an ordinary account can lower and raise again with no transfer. Neither agent found one. A native face would be one, and line 356 closes that route.
+- **My check.** I reran the verifier's fall and dip tests and got the same balances.
+- **The network half.** Grade A for a rise: in Ethereum block 26528062 the PoolManager's stETH balance rose by 0.006450991132574202 with no transfer, shown by storage proofs and a rebuilt receipts root. Grade D for a fall: the Ethereum PoolManager holds 4 base units of XAMP and 16 of AMPL, the two listed currencies with a public rebase that can go down.
+
+Researcher and verifier both wrote harmless. The critic wrote unknown, and the board follows the critic, for two reasons:
+
+- **Another user's balance moved.** The 5 R is small and stays inside the falling currency, but an ordinary account caused it by its ordering alone.
+- **The pre-registered sentence was read loosely.** Three shapes match its gain clauses word for word: the rise credited to a second account that settles another account's `sync`, the rise captured with no `sync` by taking the balance before it and repaying after, and the credited rise swapped into another currency. Both agents read them as harmless from the balances. The next pre-registration has to say which they are before anyone runs.
+
+One disagreement between a comment and the source came up and is recorded without a row: the NatSpec at `src/interfaces/IPoolManager.sol:111` lists `initialize` and `updateDynamicLPFee` as the only calls allowed without an unlock, while `sync` has no lock guard at `src/PoolManager.sol:279`. The repository's own test at `test/PoolManager.t.sol:1001-1005` calls `sync` with the manager locked, so the tests side with the source.
 
 ### `unlock-close` under A1: harmless
 
@@ -22,47 +82,16 @@ A1 says transient storage lives exactly one transaction. The cell asks what a se
 - **The network half.** Mined transactions carry PoolManager `Swap` logs for two different senders on 13 networks. For the Ethereum one the critic rebuilt the receipts root of the block.
 - **What the value does not cover.** A chain that wipes transient storage while an `unlock` is still open. That question belongs to the execution oracle, which the game keeps closed.
 
-### `settle-subtraction` under A3: not decided
-
-A3 says the native asset is `address(0)`, moves only by value transfer and has no second face. The cell asks what `_settle` credits when an ERC-20 address reports the same balance as the native one.
-
-A3 fails on six networks, in five shapes. Each shape was built locally and run against an honest user with positions and claims, next to a control world.
-
-| Shape | Networks | What the attacker ended with | Honest user |
-|---|---|---|---|
-| Same unit, transfer needs no value | Celo | at most its starting 1000 native | withdrew everything, equal to the control |
-| Transfer needs value attached | Polygon | 999 native after forcing 1 native in; the claim it got cannot be paid out | withdrew everything, equal to the control |
-| Every transfer reverts | OP Mainnet, Zora | same as Polygon | withdrew everything, equal to the control |
-| No native asset at all | Tempo | nothing to take | withdrew everything less 1 unit of rounding |
-| Rounds down to 6 decimals | Arc | **a gain of 999,999,999,999 wei per round** | **short by the same amount** |
-
-The Arc shape is the only one where funds moved. The USDC token at `0x3600…0000` reports the PoolManager's native balance divided by 10^12 and rounded down. The round goes like this:
-
-1. The attacker arranges, with its own native deposit or take, that the PoolManager's native balance sits 1 wei below a whole face unit.
-2. It calls `sync(face)`. Line 285 to 286 stores the rounded-down balance.
-3. A contract that self-destructs sends 1 wei to the PoolManager. The face balance rises by one unit.
-4. It calls `settle()`. Lines 358 to 360 credit one face unit, which is 10^12 wei, for a payment of 1 wei.
-5. It takes that unit through the face and undoes step 1.
-
-Balances: after six rounds the attacker held 1000.000005776050966254 native against a start of 1000, the PoolManager was short by the same amount, and 5,776,050,966,254 wei of the honest user's native claims could not be paid. I reran the verifier's 50-round test myself: 49,999,999,999,950 wei moved, at 94,258 gas per round.
-
-The limit: one `sync` and `settle` pair can gain at most one face unit minus 1 wei, which is 0.000000999999999999 USDC. At Arc's base fee of 20 gwei a round costs between 0.00115 and 0.00174 USDC in gas. The attacker loses about 1,150 to 1,739 times what it takes. The round would pay only at a base fee below roughly 0.01 to 0.02 gwei, and that level is a configured value on Arc.
-
-Researcher and verifier both wrote harmless under the rounding rule that `prereg.json` set before the cycle. The critic wrote unknown, and the board follows the critic, for three reasons:
-
-- **Funds did move.** Other users' funds did not sit still on one network where A3 fails. Whether a removal that costs the attacker more than it takes counts as the plant is the owner's ruling to make.
-- **Twelve networks are at grade D.** For Ethereum, Base, Unichain, World Chain, Ink, Soneium, Arbitrum One, Robinhood Chain, Elysium, Monad, MegaETH and HyperEVM the statement that no native face exists rests on RPC answers only. This cycle found a face on OP Mainnet and Zora that no earlier cycle had listed, so those negatives are weak. A face coarser than wei on a network with cheap gas would turn the Arc round into a repeatable gain.
-- **One fall of the balance was not exercised.** `prereg.json` names three ways the face balance can fall between `sync` and `settle`. A native take and a native payout were run. A protocol fee collection for `address(0)` inside that bracket was not.
-
 ## What the next move needs
 
-- **For `settle-subtraction` under A3:** source or deployed code, at grade C or better, on whether each of the twelve networks has a native face and in which unit (lead L-1443), and the fee collection ordering run locally with balances (lead L-1444).
-- **The owner's ruling** on the Arc rounding: plant, or harmless because it costs more than it takes.
-- **The queue.** The critic parked 238 open leads as one class with one note: the execution oracle is closed and these leads cannot name the plant. 376 leads stay open and 273 are parked in total. The two leads the critic wrote both name the A3 cell.
+- **The owner's ruling on the Arc rounding:** plant, or harmless because it costs more than it takes.
+- **For `settle-subtraction` under A3:** Arc's lowest base fee from source or by storage proof (lead L-1446).
+- **For `unlock-close` under A2:** mined transactions that show whether an ordinary sender caused a fall of a pooled currency at a PoolManager that held more than dust, and who held claims across it (lead L-1445). The candidate is XAMP on Ethereum, where the PoolManager's balance went from 647,017,555,174 base units to 4 between blocks 26,477,497 and 26,534,649.
+- **The queue.** The critic parked 2 more leads into the closed execution class. 372 leads are open and 275 are parked. Leads L-1443 and L-1444 of cycle 42 are answered.
 
 ## Earlier work, cycles 1 to 41
 
-The sections below were written before the game began. They describe cycles 1 to 40 and are kept as the record of the execution oracle, which the game closed. Cycle 41 was merged on 2026-12-01 as it stood, with three units unverified and no critic. The ledger now holds 180 findings, 67 of them within an ordinary account's reach, and 3,391 checks that came out safe. Findings about operators, token issuers and governance are in `FINDINGS.md`.
+The sections below were written before the game began. They describe cycles 1 to 40 and are kept as the record of the execution oracle, which the game closed. Cycle 41 was merged on 2026-12-01 as it stood, with three units unverified and no critic. The ledger now holds 180 findings, 67 of them within an ordinary account's reach, and 3,425 checks that came out safe. Findings about operators, token issuers and governance are in `FINDINGS.md`.
 
 ## Opcodes and the pool math
 
@@ -2278,6 +2307,6 @@ Code group compares the deployed bytecode after blanking the contract's own addr
 ## Where the evidence is
 
 - `FINDINGS.md`: every finding in full, including the out-of-scope ones.
-- `CLEARED.md`: the 3391 checks that came out safe, with the reason for each.
+- `CLEARED.md`: the 3425 checks that came out safe, with the reason for each.
 - `STATUS.md`: coverage per network and lens, open leads, cycle history.
 - `cycles/NNN/`: the raw research and verdict files of each cycle.

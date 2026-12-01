@@ -1,6 +1,6 @@
 # All findings
 
-180 findings on record after cycle 42, in-scope ones first.
+180 findings on record after cycle 43, in-scope ones first.
 
 ## F-012. Rebasing stETH held by the PoolManager gains and loses balance outside pool accounting
 

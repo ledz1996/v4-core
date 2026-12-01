@@ -1,6 +1,6 @@
 # Network risk ledger
 
-Cycle 42. 21 networks, 180 findings on record, 376 open leads.
+Cycle 43. 21 networks, 180 findings on record, 372 open leads.
 
 In scope (an ordinary account can trigger it): 67 findings, 0 of them critical or high.
 
@@ -195,27 +195,27 @@ Each cell is depth/last cycle. Depth 0 is untouched, 1 surveyed, 2 surveyed and 
 
 | Network | Chain ID | L1 | L2 | L3 | L4 | L5 | L6 |
 |---|---|---|---|---|---|---|---|
-| Ethereum | 1 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| Optimism | 10 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| Base | 8453 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| Unichain | 130 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| Zora | 7777777 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| Worldchain | 480 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| Ink | 57073 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| Soneium | 1868 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
+| Ethereum | 1 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| Optimism | 10 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| Base | 8453 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| Unichain | 130 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| Zora | 7777777 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| Worldchain | 480 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| Ink | 57073 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| Soneium | 1868 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
 | Celo | 42220 | 3/40 | 3/40 | 3/42 | 3/38 | 3/40 | 3/40 |
 | X Layer | 196 | 3/40 | 3/40 | 3/42 | 3/38 | 3/40 | 3/40 |
-| Arbitrum One | 42161 | 3/40 | 3/40 | 3/34 | 3/38 | 3/40 | 3/40 |
-| Robinhood Chain | 4663 | 3/40 | 3/40 | 3/34 | 3/38 | 3/40 | 3/40 |
-| Elysium | 99901 | 3/40 | 3/40 | 3/34 | 3/38 | 3/40 | 3/40 |
+| Arbitrum One | 42161 | 3/40 | 3/40 | 3/43 | 3/38 | 3/40 | 3/40 |
+| Robinhood Chain | 4663 | 3/40 | 3/40 | 3/43 | 3/38 | 3/40 | 3/40 |
+| Elysium | 99901 | 3/40 | 3/40 | 3/43 | 3/38 | 3/40 | 3/40 |
 | Polygon | 137 | 3/40 | 3/40 | 3/42 | 3/38 | 3/40 | 3/40 |
 | BNB Smart Chain | 56 | 3/40 | 3/40 | 3/42 | 3/38 | 3/40 | 3/40 |
 | Avalanche | 43114 | 3/40 | 3/40 | 3/42 | 3/38 | 3/40 | 3/40 |
-| Monad | 143 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
-| MegaETH | 4326 | 3/41 | 3/41 | 3/39 | 3/35 | 3/41 | 3/41 |
+| Monad | 143 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
+| MegaETH | 4326 | 3/41 | 3/41 | 3/43 | 3/35 | 3/41 | 3/41 |
 | Tempo | 4217 | 3/41 | 3/41 | 3/42 | 3/35 | 3/41 | 3/41 |
 | Arc | 5042 | 3/41 | 3/41 | 3/42 | 3/35 | 3/41 | 3/41 |
-| HyperEVM | 999 | 3/40 | 3/40 | 3/34 | 3/38 | 3/40 | 3/40 |
+| HyperEVM | 999 | 3/40 | 3/40 | 3/43 | 3/38 | 3/40 | 3/40 |
 
 Lenses:
 
@@ -234,7 +234,7 @@ Lenses:
 | L-097 | high | Base | L3 | For OUSD at 0xB2000000000000000000002fEb517dFeC7415344, of which the PoolManager holds about 5.34 million, who holds DEFAULT_ADMIN_ROLE, PAUSE_ROLE, SEIZE_ROLE and BURN_BLOCKED_ROLE, who controls the policy 122 admin 0x251d2711ebeb0a09fdb8992f5506f3d949175246, and is policy 122 a blocklist? |
 | L-102 | high | Tempo | L3 | Which addresses hold BURN_AT_ROLE, BURN_BLOCKED_ROLE, PAUSE_ROLE and DEFAULT_ADMIN_ROLE on OUSD and pathUSD, and what kind of account is the policy 2 admin 0x251d2711ebeb0a09fdb8992f5506f3d949175246? |
 | L-111 | high | Tempo | L3 | Who controls 0x79c6631fa15cda38777fb9dd7a6348baee794a4e (DEFAULT_ADMIN_ROLE on OUSD and pathUSD) and 0x251d2711ebeb0a09fdb8992f5506f3d949175246 (admin of TIP-403 policy 2)? Both carry the EIP-7702 designator for 0x000000fb7702036ff9f76044a501ac1aa74cbab16b. What does that delegate allow, how many signers or scoped credentials can act for each account, and did pathUSD get any burn or pause role holder at genesis without an event? |
-| L-1443 | high | Ethereum, Base, Unichain, Worldchain … | L3 | Cell settle-subtraction/A3: on each of these twelve networks, does the client source or a system contract source at a fetched commit, or the code deployed at a precompile or predeploy address, define an address whose balanceOf(PoolManager) follows the PoolManager's native balance, in which unit does it report, and does a transfer from or to the PoolManager through it move native balance with no value attached? |
+| L-1445 | high | Ethereum | L3 | Cell unlock-close/A2: on Ethereum, which mined transactions took the PoolManager's balance of XAMP 0xf911a7ec46a2c6fa49193212fe4a2a9b95851c27 from 647,017,555,174 base units at block 26,477,497 to 4 base units at block 26,534,649, was any of them, or any Ampleforth rebase, sent by an ordinary account with the PoolManager's balance of the currency falling with no transfer, and did any account hold ERC-6909 claims of that currency that were minted before such a fall and burned and taken after it? |
 | L-204 | high | Ethereum, Optimism, Base, Unichain … | L5 | Does the source text satisfy every statement the repository makes about itself in the files no unit has replayed? Replay by reading or by transcription: test/libraries/TickMath.t.sol, SqrtPriceMath.t.sol, SwapMath.t.sol, FullMath.t.sol, BitMath.t.sol, UnsafeMath.t.sol, StateLibrary.t.sol and Lock.t.sol, test/types/Currency.t.sol (the transfer cases from line 122 on), test/Tick.t.sol, test/DynamicFees.t.sol, test/DynamicReturnFees.t.sol, test/SkipCallsTestHook.t.sol, test/PoolManager.swap.t.sol, test/Extsload.t.sol, test/ProtocolFeesImplementation.t.sol and the hook and initialize cases of test/PoolManager.t.sol. Then compare every NatSpec sentence in src/interfaces/IPoolManager.sol, IProtocolFees.sol and IHooks.sol with the function it describes, and compare src/PoolManager.sol with the two other implementations of the same interface inside this repository, src/test/ProxyPoolManager.sol and src/test/ProtocolFeesImplementation.sol, function by function. |
 | L-442 | high | Arbitrum One | L3 | Who signs the storage writes that 0xb7541f225385104347539397a4e01abc1d4ea8bd (implementation 0x1b5a16e81ab8154559ec2f457fa61062a6b8876f) executes on Dinari USD+ at 0xfc90518d5136585ba45e34ed5e1d108bd3950cfa, how do the signed messages reach the submitting account 0x4d0d668410c765cdee19c0ef2f0523fc231e879f, and does any other function of that contract make it call the token with caller chosen data? |
 | L-474 | high | Base, BNB Smart Chain, X Layer, Worldchain | L3 | Build the full currency list of the PoolManager on Base, BNB Smart Chain, X Layer and World Chain from Initialize logs (an indexer or an archive log endpoint is needed: publicnode serves recent blocks only, Tenderly allows 1,000 blocks per request, X Layer endpoints 100), then rerun balance, price, the mode B trials at shifted block times and the idle selector search on every currency with a balance. |
@@ -284,7 +284,7 @@ Lenses:
 | L-130 | medium | X Layer | L6 | Do the X Layer release notes, node configuration published by OKX or operator statements show the risk control filter enabled on the mainnet sequencer, and is there a valid transaction to 0x360e68faccca8ca495c1b759fd9eee466db9fb32 or to a pooled token that was visible to other nodes and stayed unincluded? |
 | L-138 | medium | Robinhood Chain | L4 | Which event rules and which restricted list does the Robinhood Chain sequencer run with, and does the list contain or exempt the PoolManager 0x8366a39cc670b4001a1121b8f6a443a643e40951, the routers and Permit2? |
 | L-1386 | medium | X Layer | L6 | Which contract on Ethereum holds the collateral of the tokens the X Layer PoolManager holds (USDT, USDG, xStocks and others), and does that contract read the registry of game type 42, the registry 0xaa45411f6a990b6549a1effdd23c3a51de918832 of type 1961, or neither? What does the type 1961 sequence number count? |
-| L-1444 | medium | Arc, Polygon, Optimism | L3 | Cell settle-subtraction/A3: in a private tree with src/ unchanged, with the same-unit face and with the face that rounds down to 1e12 wei, what do the attacker, the PoolManager and the honest user hold after collectProtocolFees for address(0), and then for the face id, runs between sync(face) and settle, once with the attacker as the settler and once with a second payer whose bracket contains the collection, each followed by the honest user's full withdrawal? |
+| L-1446 | medium | Arc | L3 | Cell settle-subtraction/A3: on Arc, which parameter of arc-node at commit b11795567992a7bf51e7f538ae37e7f19d076e13, or of the fee configuration the chain reads, sets the lowest base fee per gas, what is its value from source or by storage proof, and can a block carry a base fee below 17,241,379 wei per gas without an action of governance? |
 | L-155 | medium | Ethereum, Optimism, Base, Unichain … | L3 | For each currency with a large balance at each PoolManager, does a second contract address exist whose balanceOf(PoolManager) is derived from the same underlying balance in a different unit or at a rate, and whose transfer(address,uint256) works when the PoolManager is the caller? For each such pair, what is the largest value of one unit of rounding and can the finer side be moved in amounts below one unit of the coarser side? |
 | L-167 | medium | Optimism, Base, Unichain, Zora … | L2 | On which other networks can an account run code while msg.sender == tx.origin holds (EIP-7702 or a native batch or account abstraction transaction type), and which pooled tokens there guard a public rebase, reward push or mint with that check? |
 | L-168 | medium | Optimism, Base, Unichain, Zora … | L4 | Do the sweep results of the other units change when the call is made by the PoolManager address with a different transaction origin, using a small forwarder placed at the PoolManager address by state override, for every target that did not revert under plain eth_call and for every target that reverted with an origin or EOA message? |
@@ -447,7 +447,6 @@ Lenses:
 | L-144 | low | Elysium | L3 | Who controls the proxy contract 0xce4ceced412aa9359840c7d52bbd99827a5d42b9 that owns the beacon 0x659f40efd07d70224b7ac61e4721f6f3e11b625e of the standard bridged tokens on Elysium? |
 | L-147 | low | Ethereum, Optimism, Base, Unichain … | L1 | Has any pool with meaningful liquidity already had its lowest or highest usable tick filled to the cap? Read liquidityGross of both boundary ticks for the largest pools of each network through extsload and compare with tickSpacingToMaxLiquidityPerTick. |
 | L-149 | low | Ethereum | L3 | Does a swap in a pool with tick spacing 1 that runs from tick 0 to the extreme price limit through empty words (3,468 loop iterations in my transcription, at least 7,775,256 gas from the bitmap reads alone) fit under the 16,777,216 gas cap per transaction of EIP-7825, if that cap is active, and how many initialized spacing 1 pools sit more than that many words away from the nearest position? |
-| L-150 | low | Arc | L3 | Can native USDC reach the Arc PoolManager without a call into it, for example as the beneficiary of SELFDESTRUCT, as a block reward recipient or through a system credit, while 0x3600000000000000000000000000000000000000 is the synced currency? |
 | L-154 | low | Arc | L3 | Is the 20 gwei base fee seen on Arc a protocol minimum, who receives it, and can it be changed without a hard fork? If the fee per gas could fall below about 0.03 gwei, or a block proposer recovered the base fee of its own transactions, how many rounds of sync on 0x3600, forced native send, settle and native take fit in one 30,000,000 gas block? |
 | L-158 | low | BNB Smart Chain | L4 | After Jenner activates on 2026-12-08, what do the millisecond timestamp precompile 0x70 and an uncreated address in the 0xCA52 range return to transfer(address,uint256), balanceOf(address) and the afterSwap, beforeDonate and afterDonate selectors when the PoolManager is the caller? |
 | L-162 | low | Polygon | L3 | What is the function behind selector 0xed9ef524 in the code at 0x0000000000000000000000000000000000001010, and can an ordinary account call it? |
@@ -512,7 +511,6 @@ Lenses:
 | L-338 | low | Tempo | L3 | For GABAGOOL on Tempo (0x20c000000000000000000000030a4c7f7b8f3586): who holds the admin role, what does the hook 0x55aeb9ebfa15c28ff9d9a675e8574a5bbe186aa8 do on removal, do the two pools hold liquidity from anyone other than the creator, and does the take test over all 73 currencies give the same single failure when repeated? |
 | L-339 | low | Robinhood Chain, Ink, Ethereum, Arbitrum One | L3 | Does the registrar 0x55f78e37adb9d1f6931c1da7314b374558ae9684 hold the payout group registrar role for USDG on Robinhood Chain, Ink, Ethereum and Arbitrum One, which other addresses were in the batch of 2026-11-19 on X Layer, and can a multiplier record that a live group uses be deleted so that _getMultiplierAtTime reverts on every transfer of a member? |
 | L-340 | low | Ethereum, Optimism, Polygon, Avalanche … | L3 | Among the rows the balance unit classed as lending receipt tokens by symbol, and for Aave v2, Radiant, Moola and Neverland deployments in particular, which have a supplier index that a flash loan premium or a public accrual call moves inside one transaction, and what is the PoolManager's share of supply for each? Read balanceOf(PoolManager) before and after each protocol's public accrual call in one eth_call. |
-| L-341 | low | HyperEVM | L2 | Does a published revision of hyperliquid-dex/hyper-evm-sync replay blocks after 37,597,803, where system transactions carry the AQAv2 treasury address or the CoreDepositWallet as sender, and what bounds the gasLimit field of sendToEvmWithData? |
 | L-342 | low | Monad | L3 | For the 20 tokens with the largest value at the Monad PoolManager outside the wrapped stock set, does the transfer path in the verified source or the bytecode hold a per sender volume, count or time rule of any size, and does the wrapped stock implementation at 0x76c6851ea0b2741eedcbbed240715e8817e85583 compile from the Backed source? |
 | L-345 | low | Polygon | L3 | How much of the roughly 62,750 EURe in the Polygon PoolManager is owed under the V1 id 0x18ec0A6E18E5bc3784fDd3a3634b31245ab704F6 (pool balances of 21 pools, ERC-6909 claims and 2.27 EURe of fees), and has Monerium published a date for disconnecting V1? |
 | L-348 | low | BNB Smart Chain | L3 | Which contract sends ANTB (0x38dd26788cf2d901e3abf04efe3007d459d0fc53) to the PoolManager when BUTTHOLE (0x020e5f774ca2e84fc80612b2c8503413a549ffff) is transferred from it, how much has accumulated, and can an account book it with sync, a zero amount take and settle? |
@@ -544,7 +542,6 @@ Lenses:
 | L-440 | low | Arbitrum One | L3 | What are Varlamore USDC Growth at 0x2ba39e5388ac6c702cb29aea78d52aa66832f1ee (2.06 billion units in the PoolManager, symbol USDC, 18 decimals, owner 0xd8454b3787c6aab1cf2846af7882f8c440c3903d), EverValueCoin at 0x45d9831d8751b2325f3dbf48db748723726e1c8c and VSN at 0x6fbbbd8bfb1cd3986b1d05e7861a0f62f87db74b, and do any of them change balances without a transfer or carry owner controls? |
 | L-441 | low | Robinhood Chain | L2 | Does the restricted wallet 0x42607b2e4fde22e83822d4a86ddac58d847dc289, or any other listed account, hold claims or liquidity positions in the PoolManager 0x8366a39cc670b4001a1121b8f6a443a643e40951, and has it set an operator or an allowance for them? |
 | L-444 | low | Arbitrum One | L3 | USDG on Arbitrum One is the Paxos claimable rewards build with payout groups. Which accounts hold PAYOUT_GROUP_REGISTRAR_ROLE and CLAIM_OPERATOR_ROLE, can the PoolManager address be put into a payout group without a call from it, and who then receives the rewards that accrue on the pooled 1.69M USDG? |
-| L-448 | low | Arc | L3 | Can native value reach the Arc PoolManager without a call to settle or settleFor, for example as the beneficiary of SELFDESTRUCT, as a fee or reward recipient, or through a system transfer, while 0x3600000000000000000000000000000000000000 is the synced currency? Read the SELFDESTRUCT and transfer rules in crates/evm of arc-node and state the answer. |
 | L-450 | low | Ethereum, Optimism, Base, Unichain … | L1 | Does any hook test under test/ move one delta slot from a nonzero value to another nonzero value and then complete the unlock or assert the count, so that the condition previous == 0 at src/PoolManager.sol:375 is pinned? |
 | L-454 | low | X Layer | L6 | Does OKX state anywhere whether the mainnet sequencer of X Layer starts xlayer-reth with the risk control filter enabled, and which rule categories the risk control service delivers? |
 | L-455 | low | X Layer | L3 | Which target and selector pairs does the X Layer gasless whitelist at 0x19787404b0c70021b4752028f7e3a92313885B27 hold, and does any of them reach the PoolManager indirectly, for example a router or an aggregator that calls unlock on behalf of the sender? |
@@ -594,7 +591,6 @@ Lenses:
 | L-572 | low | Ethereum | L3 | Why did YieldFi list the PoolManager together with 0x9efec24b767b44a46cf16e8aead9624d129a56d1 on 2026-01-21, and why did the Solv Safe list it on 2026-07-12? Is there a public statement, and did either issuer list the Uniswap v3 pools or other singleton contracts in the same period? |
 | L-573 | low | Ethereum | L4 | Selector 0x293b1c6a of the proxy 0x37bfb8ac7c960e558657871d41ca70e07e7dbfff (implementation 0xa62f9b597225779b430024398b70374e8468ce14) ran for an unrelated sender with the calldata of its usual caller 0xab716305e5a8854c0dd08397087dbdd56ea32073 and spent native claims of the proxy on token 0x1b54e762aa34cf6e28e9c082f2848e28e45da6b8. Does the calldata carry a signature or a price bound, or can any account choose the amount and the moment? |
 | L-590 | low | BNB Smart Chain, Ethereum, Polygon, Arbitrum One … | L3 | One line each, per the cycle focus, for the token and hook leads of cycle 8: the 0x7c8d...545c inflow from four BSC tokens; Polygon and Arbitrum one-third sweep currencies; ContinuousClearingAuction tokens; the Robinhood collectPlatform hooks (L-372); the Ethereum proxy 0x37bf... selector 0x293b1c6a; the YieldFi and Solv listing reasons. |
-| L-598 | low | Avalanche | L3 | Why does one tick crossing cost 27,000 to 33,000 gas on the C-Chain against about 17,000 on BNB Smart Chain, which charges Ethereum prices? Read the gas table selected by the coreth chain rules for SLOAD and SSTORE after Helicon. |
 | L-711 | low | MegaETH | L6 | Settle F-062: does a MegaETH candidate that is skipped at the 1,000 new state entry limit keep its arrival priority in the next block? Answer from the sequencer's public mini-block stream by finding a skipped transaction and the block that later includes it. |
 | L-713 | low | X Layer | L6 | Settle F-024: is the xlayer-reth rcs-filter enabled on the X Layer mainnet sequencer, as shown by OKX deployment files or by a documented denial? |
 | L-751 | low | Polygon | L2 | After block 98,688,600, does eth_getCode at the five Salvador addresses equal the sweeper in params/config.go? Does any later bor release add a BlockAlloc entry for an address the PoolManager, PositionManager or a pooled currency or hook uses? |
@@ -653,3 +649,4 @@ Lenses:
 | 40 | 2026-11-30 | 7 | 7 | 0 | 7 | 0 | 0 | 19 | 4 |
 | 41 | 2026-12-01 | 8 | 6 | 0 | 2 | 2 | 0 | 42 | 6 |
 | 42 | 2026-12-01 | 4 | 0 | 0 | 0 | 0 | 0 | 2 | 0 |
+| 43 | 2026-12-01 | 6 | 0 | 0 | 0 | 0 | 0 | 2 | 1 |
