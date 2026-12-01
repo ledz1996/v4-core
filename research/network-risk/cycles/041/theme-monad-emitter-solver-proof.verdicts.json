@@ -1,0 +1,43 @@
+{
+ "unit": "theme-monad-emitter-solver-proof",
+ "verdicts": [],
+ "clearedSpotChecks": [
+  {
+   "check": "Do the instruction streams that the shipped gcc build of Monad 0.16.7 emits for the wide branch of getAmount1Delta (blocks 0x59e2, 0x5810, 0x585b, 0x5860 or 0x5881, 0x5a34; src/libraries/SqrtPriceMath.sol:250-252 through src/libraries/FullMath.sol:14-54) return the source value for every input the entry masks allow? The streams run as one chain on one symbolic x86 state (64 bit registers, flags, ymm registers, stack cells, rbp and the stack counter carried between blocks) and are compared by z3 directly with ceil-or-floor(L*D/2^96) written from the source lines, with L below 2^128 and D the absolute price difference below 2^160.",
+   "agrees": true,
+   "note": "Route (R1, shares no code and no prover with the researcher's z3/x86 route): the live Monad node itself ran the deployed PoolManager through the deployed V4 Quoter (0xa222dd35...6891, quoteExactInputSingle, oneForZero, fee 0, tickSpacing 32767, no hook) by eth_call, with slot0 and liquidity of a pool written by stateDiff so that getAmount1Delta(P, MAX_SQRT_PRICE-1, L, true) takes the wide mulDiv arm (L*D >= 2^256). The expected values are Python ints written from src/libraries/SqrtPriceMath.sol:58-66, :188-210, :250-252 and src/libraries/SwapMath.sol:63-87. Operands were 79 wide plus 1 narrow control: low limb of L*D just above H*2^256 (H=1..3), low limb just below H*2^256 (the lt(mm,prod0) borrow into prod1 is taken), L*D exactly 2^256, a constructed prod1 borrow (L=2^128-1, D=2(2^128+1)), L*D mod 2^96 = 0, maximum L and D, and random. Observed 0 mismatches on rpc.monad.xyz and on monad-mainnet.drpc.org (seed 41041, out/r1.*.json). Harness: a planted dropped high limb is caught (33 of 80); a planted missing prod1 borrow is not caught (0 of 80). That fault leaves the word too large, and the only use of the wide word in a swap is the comparison at SwapMath.sol:69 against amountRemainingLessFee < 2^128. Every wide value is >= 2^160, and any amount that reaches a delta must pass toInt128 at Pool.sol:452-460. So a fault in this arm can move funds only by producing a word below 2^128. This route observes that bit and the end word of the quote, not the 256-bit word. It also cannot show whether the node ran native code or its interpreter for the call. Grade of this route [D] (RPC answers from two operators; drpc does not report its backend). The researcher's [B] for the all-inputs proof stands. Their result agrees with mine."
+  },
+  {
+   "check": "Donate fee growth (src/libraries/Pool.sol:466-480 with UnsafeMath.simpleMulDiv): do the emitted streams of the chain 0x27cf > 0x27f0 > 0x30aa > 0x30c3 > 0x27fb > 0x2806 > 0x2907 > 0x2826 > 0x28f2 store feeGrowthGlobal += floor(amount*2^128/liquidity) at the right slots for every input?",
+   "agrees": true,
+   "note": "Route (R2, no shared code or prover): donate ran on the live Monad node by eth_call. An eth_call-only caller (scripts/Probe.sol, compiled with solc-js 0.8.26, placed by code override, never deployed) unlocks, calls donate, reads both fee growth words through extsload and reverts with them. Pool slot0, feeGrowthGlobal0/1 and liquidity were written by stateDiff. The expected values are Python ints from src/libraries/Pool.sol:466-480: delta = (-a0, -a1) packed, g += floor(a*2^128/L) mod 2^256, the zero-amount skip, toInt128 reverting at a >= 2^127, and NoLiquidityToReceiveFees at L = 0. There were 94 cases: divisor limb edges (L = 1, 2^64-1, 2^64, 2^64+1, 2^127, 2^128-1 and others), operands that a 64-bit-limb Knuth D model shows reach qhat correction, the no-shift and shift normalisations and the one-limb path (out/knuth_arms.json), fee growth wrap with a carry out of 2^256, wrap landing on exactly 0, and random. Observed 0 mismatches on rpc.monad.xyz and monad-mainnet.drpc.org (seed 41043). Harness: planted 'divide by low limb only' is caught (62 of 94) and planted 'saturating add instead of wrap' is caught (8 of 94). Bound: with a divisor of two 64-bit limbs (liquidity < 2^128) the qhat test of Knuth D compares against the whole divisor, so the add-back arm cannot be reached by these divisions. The sample cannot speak to Monad's actual division routine if it is not Knuth D. Grade of this route [D]. The researcher's [B] stands, and their result agrees with mine."
+  },
+  {
+   "check": "Are the bytes the proofs are about the bytes deployed on Monad, and is the node build the one last recorded?",
+   "agrees": true,
+   "note": "Route (R3): eth_getCode of 0x188d586d...ea8e on rpc-mainnet.monadinfra.com, monad-mainnet.drpc.org and 143.rpc.thirdweb.com gives 24,009 bytes, sha256 288b97729c9e4f34..., keccak f5d7a457...36d4, the same on all three. It differs from research/network-risk/build/PoolManager.json runtime in exactly 20 bytes at 0x3532-0x3545, the immutable self address word at 0x3526 (which holds 0x188d...ea8e). Of the 15 block offsets of the proofs, 11 are JUMPDESTs and 4 (0x585b, 0x5860, 0x27f0, 0x30c3) directly follow a JUMPI, as fall-through blocks should. rpc.monad.xyz, rpc1.monad.xyz and rpc-mainnet.monadinfra.com reported Monad/0.16.7 at the start and rpc.monad.xyz again at the end: build unchanged, no rerun owed. A Merkle tie to the state root is not possible: Monad answers eth_getProof with -32601 Method not found. Grade [D], the same as the researcher's, and their result agrees with mine."
+  }
+ ],
+ "leads": [
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "priority": "low",
+   "question": "Should the obligation for the wide arm of getAmount1Delta be narrowed to the one decision it reaches? In swaps it only feeds SwapMath.sol:69 (exact input, oneForZero), and every amount past it passes toInt128 at Pool.sol:452-460.",
+   "why": "A correct wide word is >= 2^160 and amountRemainingLessFee < 2^128. Only a fault that brings the word below 2^128 could move the price to the target for too little input, which bounds what a native-code fault in blocks 0x5860/0x5a34 can do. A deployer monitor can check that every oneForZero exact-input step ending at its target has amountIn >= the source getAmount1Delta."
+  }
+ ],
+ "replication": {
+  "disagreements": 0,
+  "faultPlanted": "In an in-memory copy of the 0x5860 stream (out/model/dump-h1.json), 'shr rdi,0x20' was changed to 'sar rdi,0x20', a signedness fault on the top limb of prod0 - remainder that differs only when bit 255 is set. The researcher's T4 (chain41.t4_wide, unchanged, timeout 300 s) was run on it.",
+  "faultCaught": true,
+  "regrades": []
+ },
+ "gradeAudit": "[B] items 0, 2, 3, 4: the stream text, and the helper text of item 3, come from the review's own cycle 27 x86 model interpreting the shipped emitter. That fits '[B] shipped binary run in a model', but I did not find an outside test of that model (it is not listed in state/reference-oracle.json), so the grades are kept with this caveat and not raised. The CPU comparison is an independent x86 semantics (the processor against x86z3.py) for the same stream text, but it does not check that the text is what the emitter produces. Item 0 and item 2 are now also supported by my live-node routes R1 and R2 ([D], agreeing). The T4 witness in my plant run had a P that is not L*D, because P is tied to the operands only through axioms on helper applications. I read math_axioms (chain41.py:173-193): every axiom holds for real operands with P < 2^288, so unsat results are sound but witnesses can be spurious. I checked that the planted fault does show on the real operands of the witness: bit 255 of prod0 - remainder is 1. [A] item 1: the researcher had not recomputed the receipts roots. I did (scripts/receipts_root.py): block 125,977,356 gives 0x8ba4b2c4...337e on monadinfra and block 126,626,514 gives 0xc58aed69...c706 on rpc.monad.xyz, both equal to the header, and each header hash and receipts root is identical on rpc.monad.xyz, monad-mainnet.drpc.org and 143.rpc.thirdweb.com. [A] stands in the 'roots served by two or more operators below finalized' sense; no consensus signature was verified, and drpc and thirdweb may front the same upstream nodes.",
+ "defence": [
+  "At deployment: require web3_clientVersion == Monad/0.16.7 and eth_getCode sha256 of the PoolManager == 288b97729c9e4f346195d6d31cf7d1edf5eb13b352d538b338b2df0d85a7b0d3. On any Monad client upgrade, rerun scripts/r1_quoter.py and scripts/r2_donate.py from the .verify directory against two operators and expect 0 mismatches.",
+  "Monitor: for every Donate log, feeGrowthGlobal delta == floor(amount*2^128/liquidity) mod 2^256; for every oneForZero exact-input swap that ends on a step target, amount1 >= getAmount1Delta from the source. Alert on any single mismatch."
+ ]
+}
