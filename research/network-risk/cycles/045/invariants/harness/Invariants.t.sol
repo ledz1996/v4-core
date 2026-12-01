@@ -52,7 +52,8 @@ contract Handler is Test {
             bytes4 sel = err.length >= 4 ? bytes4(err) : bytes4(0);
             if (honestFailSel[sel] == 0) failSels.push(sel);
             honestFailSel[sel]++;
-            if (withdrawal || _bad(sel)) R.flagBadRevert(err);
+            if (!withdrawal && sel == IPoolManager.NonzeroNativeValue.selector) R.flagDepositDoS();
+            else if (withdrawal || _bad(sel)) R.flagBadRevert(err);
         }
     }
 
@@ -606,7 +607,10 @@ contract InvariantsTest is Test {
         for (uint256 h = 0; h < 3; h++) {
             for (uint256 c = 0; c < 3; c++) {
                 address cur = honestCurs[c];
-                uint256 exp = R.claimsMinted(address(hs[h]), cur) - R.claimsBurned(address(hs[h]), cur);
+                // gifts (claims minted or transferred to an honest actor by others) may later be burned by it
+                uint256 mi = R.claimsMinted(address(hs[h]), cur);
+                uint256 bu = R.claimsBurned(address(hs[h]), cur);
+                uint256 exp = mi > bu ? mi - bu : 0;
                 // gifts from others may only increase it
                 assertGe(pm.balanceOf(address(hs[h]), uint256(uint160(cur))), exp, "INV3 claims ledger");
             }
@@ -684,7 +688,7 @@ contract InvariantsTest is Test {
             out = string.concat(out, vm.toString(k), ":", vm.toString(R.opOk(k)), "/", vm.toString(R.opFail(k)), " ");
         }
         out = string.concat(out, " unlockOk=", vm.toString(H.unlockOk()), " unlockFail=", vm.toString(H.unlockFail()));
-        out = string.concat(out, " calls=", vm.toString(R.calls()), " stale=", vm.toString(R.staleSyncAfterCall()));
+        out = string.concat(out, " calls=", vm.toString(R.calls()), " stale=", vm.toString(R.staleSyncAfterCall()), " depositDoS=", vm.toString(R.depositDoS()));
         out = string.concat(out, " pos=", vm.toString(R.nPos()), " inexact=", vm.toString(R.honestInexact()));
         out = string.concat(out, " legitT0=", vm.toString(R.legit(address(T0))), " legitNative=", vm.toString(R.legit(address(0))));
         uint256 nf = H.nFailSels();

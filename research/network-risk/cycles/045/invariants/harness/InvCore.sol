@@ -238,6 +238,12 @@ contract Registry {
         honestInexact++;
     }
 
+    uint256 public depositDoS; // honest native payment refused because another operation left an ERC-20 synced (shared-tx only)
+
+    function flagDepositDoS() external {
+        depositDoS++;
+    }
+
     function flagBadRevert(bytes memory r) external {
         honestBadRevert++;
         lastBadRevert = r;
