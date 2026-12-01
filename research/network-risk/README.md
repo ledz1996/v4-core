@@ -12,7 +12,7 @@ The review runs in cycles. Each cycle reads the state left by the one before it,
 |---|---|
 | `REPORT.md` | The report for people. Findings by severity, then by network. |
 | `OPCODES.md` | Opcode behaviour per network against the pool math: test battery, same-bytecode differential, mined swaps, node source. Results in `opcodes/`, scripts in `tools/opdiff/`. |
-| `GLOSSARY.md` | The review's vocabulary. Generated from `state/glossary.json` by `tools/glossary.py`, which also writes the published page `report/glossary.html`. `report.py` rebuilds both every cycle. |
+| `GLOSSARY.md` | The review's vocabulary, and the source of the published reference page (findings, hints and potential, glossary). Generated from `state/glossary.json` by `tools/glossary.py`, which also writes the published page `report/glossary.html`. `report.py` rebuilds both every cycle. |
 | `STATUS.md` | Generated dashboard: findings index, coverage matrix, open leads, cycle history. |
 | `ASSUMPTIONS.md` | What the code in `src/` assumes about the chain, with line numbers. Every agent starts here. |
 | `SCHEMA.md` | File formats, the severity scale, verdict definitions, prose style. |
@@ -33,7 +33,7 @@ The review runs in cycles. Each cycle reads the state left by the one before it,
 2. Run. Start the workflow `workflow/cycle.js` with the printed JSON as `args`. It runs one research agent per chosen network family, one or two agents that re-read the source itself, an independent verifier behind each of them, and a critic at the end. Agents write their output into `cycles/NNN/` and validate it with `tools/validate.py`.
 3. Merge. `python3 research/network-risk/tools/merge.py research/network-risk/cycles/NNN <date>` folds the cycle into `state/` and regenerates `STATUS.md`.
 4. Report. Rewrite `report/front.md` by hand (the answer so far, what was tested, what is open), following `style/humanizer-SKILL.md`, then run `python3 research/network-risk/tools/report.py`. It renders `REPORT.md`, `FINDINGS.md` and `CLEARED.md` from the ledger and lints the prose.
-5. Glossary. `report.py` rebuilds `GLOSSARY.md` and `report/glossary.html` with the current counts. To add a term: `python3 research/network-risk/tools/glossary.py add <id> <group> "<term>" "<definition>" [--here "..."]`, or let a cycle write `cycles/NNN/glossary.json`, which the build folds in. Then publish `report/glossary.html` again to the same artifact link, https://claude.ai/artifact/5oJJWxQvNQQj1QrM7XdvXL.
+5. Reference page. `report.py` rebuilds `GLOSSARY.md`, `report/glossary.html` and `report/glossary-data/` with the current state. The page has three views: every finding, everything not settled (plausible findings, findings of the cycle that is not merged yet, open and parked leads) and the glossary. It can also be rebuilt in the middle of a cycle with `python3 research/network-risk/tools/glossary.py build`. To add a term: `python3 research/network-risk/tools/glossary.py add <id> <group> "<term>" "<definition>" [--here "..."]`, or let a cycle write `cycles/NNN/glossary.json`, which the build folds in. Then publish `report/glossary.html` again to the same artifact link, https://claude.ai/artifact/5oJJWxQvNQQj1QrM7XdvXL, with `data/findings.json` and `data/potential.json` mapped to the two files in `report/glossary-data/`.
 6. Commit and push `research/network-risk/`.
 
 Every fourth cycle, before planning, re-run the chain probe to catch drift:
