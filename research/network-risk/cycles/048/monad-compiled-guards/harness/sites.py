@@ -597,4 +597,5 @@ def main():
           " of which contain TSTORE/SSTORE/CALL/LOG/CREATE:", sum(1 for x in unchecked if x["writes"]))
 
 
-main()
+if __name__ == "__main__":
+    main()

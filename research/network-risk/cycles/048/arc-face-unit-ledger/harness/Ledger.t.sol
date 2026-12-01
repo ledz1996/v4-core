@@ -15,7 +15,19 @@ contract LedgerTest is Test, LedgerDriver {
     address internal constant FACE = 0x3600000000000000000000000000000000000000;
 
     function _one(uint256 i) internal {
-        string memory dir = vm.envOr("LEDGER_DIR", string("test/bin/ledger"));
+        _oneIn(vm.envOr("LEDGER_DIR", string("test/bin/ledger")), i);
+    }
+
+    /// Replays the solver's counterexample traces (harness/gen_trace.py); LEDGER_TRACES = number of files.
+    function test_solver_traces() public {
+        uint256 n = vm.envOr("LEDGER_TRACES", uint256(0));
+        for (uint256 i; i < n; ++i) {
+            _oneIn("test/bin/traces", i);
+        }
+        emit log_named_uint("traces replayed", n);
+    }
+
+    function _oneIn(string memory dir, uint256 i) internal {
         bytes memory seq = vm.readFileBinary(string.concat(dir, "/seq_", vm.toString(i), ".bin"));
         uint256 unit = _word(seq, 0);
         FaceModel model = new FaceModel(unit);

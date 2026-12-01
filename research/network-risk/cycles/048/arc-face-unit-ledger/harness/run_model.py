@@ -7,10 +7,10 @@ import ledger_model as M
 RES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "results")
 
 
-def job_bmc(K, u, prop, fault=None):
+def job_bmc(K, u, prop, fault=None, single=False, timeout_ms=900000):
     t = time.time()
-    res, trace = M.bmc(K, u, prop, fault)
-    row = {"check": "bmc", "K": K, "u": u, "prop": prop, "fault": fault, "result": res,
+    res, trace = M.bmc(K, u, prop, fault, timeout_ms=timeout_ms, single=single)
+    row = {"check": "bmc", "K": K, "u": u, "prop": prop, "fault": fault, "single_account": single, "result": res,
            "seconds": round(time.time() - t, 2)}
     if trace:
         row["trace"] = trace
@@ -33,11 +33,19 @@ def main():
     name = sys.argv[1]
     rows = []
     U = 10**12
-    if name == "bmc":
+    if name == "bmc":  # bmc <K> [unit]
+        K = int(sys.argv[2])
+        units = (int(sys.argv[3]),) if len(sys.argv) > 3 else (1, U)
+        for u in units:
+            for prop in ("P", "Pbound", "Ppush", "Q", "R"):
+                rows.append(job_bmc(K, u, prop, timeout_ms=1500000))
+                print(json.dumps({k: v for k, v in rows[-1].items() if k != "trace"}), flush=True)
+                json.dump(rows, open(os.path.join(RES, "z3_%s.partial.json" % "_".join(sys.argv[1:])), "w"), indent=1)
+    elif name == "bmc1":  # one attacker account, deeper
         K = int(sys.argv[2])
         for u in (1, U):
             for prop in ("P", "Pbound", "Ppush", "Q", "R"):
-                rows.append(job_bmc(K, u, prop))
+                rows.append(job_bmc(K, u, prop, single=True, timeout_ms=1500000))
                 print(json.dumps({k: v for k, v in rows[-1].items() if k != "trace"}), flush=True)
     elif name == "controls":
         K = int(sys.argv[2])
@@ -61,7 +69,7 @@ def main():
             rows.append(job_induct(u, which, fault))
             print(json.dumps(rows[-1]), flush=True)
     else:
-        raise SystemExit("jobs: bmc <K> | controls <K> | induct")
+        raise SystemExit("jobs: bmc <K> | bmc1 <K> | controls <K> | induct")
     out = os.path.join(RES, "z3_%s.json" % "_".join(sys.argv[1:]))
     json.dump(rows, open(out, "w"), indent=1)
     print("wrote", out)

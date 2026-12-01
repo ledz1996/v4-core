@@ -244,7 +244,7 @@ def attacker_value(s, u):
     return s["A"] + s["c00"] + s["c10"] + u * (s["c01"] + s["c11"])
 
 
-def bmc(K, u, prop, fault=None, timeout_ms=900000):
+def bmc(K, u, prop, fault=None, timeout_ms=900000, single=False):
     """Bounded check to depth K. Returns (result, model-trace or None).
     prop in: P (attacker net > 0), Pbound (net > (u-1)*#sync(face)), Ppush (net > (u-1)*#feeds),
              Q (some face settle over-credits by >= u wei), R (honest entitlement uncovered by more than
@@ -259,6 +259,8 @@ def bmc(K, u, prop, fault=None, timeout_ms=900000):
     for t in range(K):
         op = sym_op(t)
         sol.add(op_domain(op))
+        if single:  # one attacker account only (who = recipient = account 0)
+            sol.add(op[1] == 0, op[2] == 0)
         ok, n = step(s, op, u, fault)
         sol.add(ok)
         # name the next state so the trace can be read back

@@ -20,6 +20,8 @@ Go deeper, not bigger. Every check must run from one named math or logic invaria
 8. A "clean" statement needs a check with teeth: before you trust a passing test, an UNSAT or an agreeing differential, plant a fault (in a private copy of the function, or in the reference side of the differential) and show the same check fails, returns SAT or reports a difference. Record each negative control.
 9. Drop a hypothesis as soon as it cannot break one of the four invariants for an ordinary attacker.
 10. Do not open the audit reports under `/home/user/v4-core/docs/security/`. They describe an earlier state of the code, so using them falls under rule 1 until the owner says otherwise.
+11. Do not compute, print or record a hash, a length or any other fingerprint of this checkout's compiled PoolManager, and do not read one of the deployed PoolManager from any source. Put side by side, the two would be the comparison rule 1 forbids.
+12. Use only the RPC endpoints listed in `state/networks.json`. If one refuses or rate-limits, stop that method on that network and record it. Do not switch to another provider to get the same answer.
 
 ## The four invariants
 
