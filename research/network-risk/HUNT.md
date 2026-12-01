@@ -19,6 +19,7 @@ Go deeper, not bigger. Every check must run from one named math or logic invaria
 7. Earlier material in this directory (`REPORT.md`, `OPCODES.md`, `FINDINGS.md`, `CLEARED.md`, `CANARY.md`, `PLANT-MATRIX.md`, `state/ledger.json`, `cycles/001` to `cycles/044`) is not a premise. You may open it only as an address book: to find a client repository, a commit, an endpoint that answers a method, or a predeploy address. Every statement you hand back must rest on something you fetched or ran in this cycle. Results of cycle 45 (`cycles/045/<unit>/RESULT.md`, `cycles/045/chain-catalog/catalog.json`) may be used where your brief names them.
 8. A "clean" statement needs a check with teeth: before you trust a passing test, an UNSAT or an agreeing differential, plant a fault (in a private copy of the function, or in the reference side of the differential) and show the same check fails, returns SAT or reports a difference. Record each negative control.
 9. Drop a hypothesis as soon as it cannot break one of the four invariants for an ordinary attacker.
+10. Do not open the audit reports under `/home/user/v4-core/docs/security/`. They describe an earlier state of the code, so using them falls under rule 1 until the owner says otherwise.
 
 ## The four invariants
 
