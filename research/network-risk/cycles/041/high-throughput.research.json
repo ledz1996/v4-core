@@ -1,0 +1,597 @@
+{
+ "unit": "high-throughput",
+ "_lenses": [
+  "L1",
+  "L2",
+  "L5",
+  "L6"
+ ],
+ "profiles": [
+  {
+   "chainId": 4326,
+   "lens": "L1",
+   "summary": "No opcode result differs. New in this cycle is the measure of what the public validator binds of the PoolManager's wide MULMOD words, and a dynamic count of literal operands.",
+   "deltas": [
+    {
+     "delta": "Acceptance of a block binds a wide MULMOD word of the PoolManager only through gas (a changed branch) or through an amount the caller uses; 3,440 of 30,639 low bit flips at pc 22892 are rejected.",
+     "source": "research/network-risk/cycles/041/high-throughput.work/out/an-final.json",
+     "relevance": "low"
+    },
+    {
+     "delta": "147,928 wide MULMOD executions take their modulus from a PUSH in an earlier basic block; none of them is 2^96 or 2^128.",
+     "source": "research/network-risk/cycles/041/high-throughput.work/out/lit-final.json",
+     "relevance": "low"
+    }
+   ]
+  },
+  {
+   "chainId": 4326,
+   "lens": "L2",
+   "summary": "Nothing new on the state model. Every replayed witness starts from the state root of its parent header.",
+   "deltas": [
+    {
+     "delta": "The validator's block-list mode does not check the witness pre-state against the parent; checked here for 44,713 blocks with no mismatch.",
+     "source": "https://raw.githubusercontent.com/megaeth-labs/stateless-validator/e1618ed7f8b6d57d845a355cc3b98d0d35fd80a8/bin/stateless-validator/src/replay.rs",
+     "relevance": "low"
+    }
+   ]
+  },
+  {
+   "chainId": 4326,
+   "lens": "L5",
+   "summary": "Deployed code, owner and protocol fee controller are unchanged at finalized block 33,270,064. No Donate log exists in the whole history.",
+   "deltas": []
+  },
+  {
+   "chainId": 4326,
+   "lens": "L6",
+   "summary": "The endpoint still reports mega-reth v2.3.1 (4499c42). mega-evm v1.7.4 was released on 24 November 2026; the validator source used here pins v1.7.3.",
+   "deltas": [
+    {
+     "delta": "mega-evm v1.7.4 (24 November 2026) is newer than the v1.7.3 the validator commit e1618ed7 builds against; its notes list tooling fixes and tests, no change to opcode behaviour.",
+     "source": "https://github.com/megaeth-labs/mega-evm/releases",
+     "relevance": "low"
+    },
+    {
+     "delta": "Rex6 is the newest hardfork on mainnet (25 August 2026); no later one is listed.",
+     "source": "https://docs.megaeth.com/spec/network-upgrades/overview",
+     "relevance": "none"
+    }
+   ]
+  },
+  {
+   "chainId": 143,
+   "lens": "L1",
+   "summary": "No Swap of the pool with the 2^111 position has been mined, so the validators have still not run compiled block 0x5860. No Donate and no swap with liquidity of 2^96 or more since the cycle 40 scan.",
+   "deltas": [
+    {
+     "delta": "The pool that can run block 0x5860 pairs the native asset with USDT0, and one account owns all six of its positions.",
+     "source": "https://rpc.monad.xyz eth_getLogs and eth_call; research/network-risk/cycles/041/high-throughput.work/out/monad-actor.json",
+     "relevance": "high"
+    }
+   ]
+  },
+  {
+   "chainId": 143,
+   "lens": "L2",
+   "summary": "Nothing new. Monad endpoints still refuse eth_getProof, so storage words are RPC answers; headers and receipts can be bound by recomputing hashes and receipts roots.",
+   "deltas": [
+    {
+     "delta": "eth_getProof answers Method not found on rpc.monad.xyz and rpc-mainnet.monadinfra.com.",
+     "source": "https://rpc.monad.xyz eth_getProof at block 126,803,473",
+     "relevance": "low"
+    }
+   ]
+  },
+  {
+   "chainId": 143,
+   "lens": "L5",
+   "summary": "Deployed code, owner and protocol fee controller are unchanged at finalized block 126,810,007.",
+   "deltas": []
+  },
+  {
+   "chainId": 143,
+   "lens": "L6",
+   "summary": "v0.16.7 (execution tag 2690448ba, mainnet release 26 November 2026) is still the newest release and the build that rpc.monad.xyz, rpc1.monad.xyz and rpc-mainnet.monadinfra.com report. No later fork is announced on the release page.",
+   "deltas": [
+    {
+     "delta": "No release after v0.16.7 is listed; MONAD_TEN (2 September 2026) remains the newest revision.",
+     "source": "https://docs.monad.xyz/developer-essentials/changelog/releases",
+     "relevance": "none"
+    }
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "ref": "new",
+   "title": "Acceptance by MegaETH's public validator leaves most wide MULMOD words of the PoolManager unbound",
+   "chainIds": [
+    4326
+   ],
+   "lens": "L6",
+   "assumptions": [
+    "A10",
+    "A14"
+   ],
+   "effect": "degrade",
+   "actor": "operator",
+   "severity": "info",
+   "difference": "MegaETH blocks are built by one closed producer. The only independent execution is the public stateless validator, which re-executes a block from a witness and compares the state root, receipts root, logs bloom and gas used with the header. On Ethereum several client implementations execute every block.",
+   "mechanism": "The validator compares four header fields, so a word inside the execution is bound only if it changes one of them. FullMath.mulDiv multiplies the high limb prod1 by 2^256 divided by the largest power of two in the denominator (src/libraries/FullMath.sol:59-75). For an odd denominator that factor is 0 and prod1 does not reach the result. For an even denominator a wrong prod1 changes only the top bits of the result, which the cast to uint160 at src/libraries/SqrtPriceMath.sol:47 removes, and in getAmount0Delta the result of a step that does not reach its target is used only in the comparison at src/libraries/SwapMath.sol:69 and overwritten at SwapMath.sol:77. Words computed inside a frame that reverts either way are also free. A producer that returned a wrong word in one of these positions would produce the same block, and the validator would accept it. A producer that returned a wrong word where the amount is used, or one that changes a branch, produces a different receipts root and is rejected.",
+   "impact": "[A] No funds are at risk through these positions: in every one of the 176,038 planted replays that the validator accepted, the amounts, prices, logs, gas and state of the block are identical to the unplanted block. The consequence is for the weight of evidence. Of 30,639 planted wide executions of pc 22892 in 12,804 blocks, acceptance binds even the low bit of the MULMOD word in 3,440 (1,594 of 9,043 blocks whose executions were all planted reject a low bit flip). Earlier cycles counted 70,836 accepted wide runs of pc 22892 (inherited from cycle 40, not rechecked) as evidence that the producer computes MULMOD with modulus 2^256-1 as specified; about one run in 9 carries that evidence. The same rule says what the canary must do: at site B (pcs 22585 and 22639, src/libraries/SqrtPriceMath.sol:250-252) the denominator is 2^96, so every bit of prod1 is bound, but only in a step that uses the amount.",
+   "preconditions": "The producer would have to compute a wide MULMOD differently from the interpreter of the validator. Nothing in this cycle or earlier ones suggests that it does. An ordinary account cannot cause it.",
+   "mitigations": "Count as evidence for the producer only the accepted executions whose plant is rejected. After the canary swap of CANARY.md is mined on MegaETH, run scripts/envplant.sh on its block with PLANT_SITE at pcs 22585 and 22639 and modes bit0 and plus1, and require validation_failed for each; a plant that validates means the step only compared the word, and the tighter canary (fee 0, a step that reaches its target) is needed. Keep running the unmodified validator on every block with a PoolManager log.",
+   "coreRefs": [
+    "src/libraries/FullMath.sol:24-33",
+    "src/libraries/FullMath.sol:59-75",
+    "src/libraries/FullMath.sol:109-116",
+    "src/libraries/SqrtPriceMath.sol:47",
+    "src/libraries/SqrtPriceMath.sol:204-209",
+    "src/libraries/SwapMath.sol:64-77",
+    "src/libraries/SqrtPriceMath.sol:234-253"
+   ],
+   "sources": [
+    {
+     "url": "https://raw.githubusercontent.com/megaeth-labs/stateless-validator/e1618ed7f8b6d57d845a355cc3b98d0d35fd80a8/crates/stateless-core/src/executor.rs",
+     "supports": "validate_block compares withdrawals root, receipts root, logs bloom, gas used and state root with the header and nothing else (fetched in this session, identical to the local copy apart from the added driver)"
+    },
+    {
+     "url": "https://raw.githubusercontent.com/megaeth-labs/stateless-validator/e1618ed7f8b6d57d845a355cc3b98d0d35fd80a8/bin/stateless-validator/src/replay.rs",
+     "supports": "block-list mode validates each block on its own and does not check that the witness pre-state is the parent post-state"
+    },
+    {
+     "url": "https://docs.megaeth.com/node-operation/stateless-validation/validator-architecture",
+     "supports": "the validator re-executes each block against a witness and checks the header commitments; it does not decide canonicity"
+    },
+    {
+     "url": "https://mainnet.megaeth.com/rpc",
+     "supports": "blocks and witnesses of the 44,713 replayed blocks, web3_clientVersion mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2"
+    }
+   ],
+   "evidence": "primary"
+  },
+  {
+   "ref": "new",
+   "title": "One account owns every position of the Monad pool that can run the never-mined wide branch against USDT0, and it can bring the price into that range for dust",
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "assumptions": [
+    "A10",
+    "A6"
+   ],
+   "effect": "siphon",
+   "actor": "unprivileged",
+   "severity": "low",
+   "difference": "Monad validators execute the PoolManager as native code from the node's own compiler. The compiled block 0x5860, which holds the wide branch of getAmount1Delta (src/libraries/SqrtPriceMath.sol:250-252), has never run in a mined transaction, and no RPC call runs compiled code (inherited from cycles 30 to 40, not rechecked). On Ethereum every path of the bytecode is run by several clients.",
+   "mechanism": "Facts read in this cycle. The hookless pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e pairs the native asset as currency0 with USDT0 (0xe7cd86e13ac4309349f30b3435a9d337750fc82d, 6 decimals) as currency1, fee 9000, tick spacing 90. It was initialized on 29 November 2026 at 09:48 UTC (block 126,401,989) at tick -322,901 and has never swapped. All six of its positions were minted to one account, 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866, in blocks 126,401,989 to 126,405,414: liquidity 9,741,408,947 on the full range, 13,829,739,401 on [-462060, 338580], 34,692,439,991,831,641,507,680 on [255150, 887220], 3,340,265,053,676,744,585,543,341,880,047,909 (above 2^111) on [760950, 887220], and two positions below the price. The last one cost 0.1 of the native asset. What the owner can do, under the specification: remove the first three positions listed, after which no liquidity lies between the price and tick 760,950, and a swap of USDT0 for the native asset then walks the price to tick 760,950 at no cost, because each step with zero liquidity has amountIn 0 (src/libraries/Pool.sol:344-368, src/libraries/SwapMath.sol:66-71). The next step computes getAmount1Delta from tick 760,950 to tick 783,270, the end of the bitmap word, with a product of 264 bits, so it is the first run of block 0x5860 on the validators. With the specified result, 228,584,331,828,846,172,729,349,658,593,674,025,944,730,919,948,065 units of USDT0, the comparison at SwapMath.sol:69 is false, an input of 1 USDT0 moves the price by 23 units of sqrtPriceX96 and pays out nothing. What a wrong word would do: a result at or below the remaining input makes the step reach its target, the price lands at tick 783,270 for that small input, and the owner receives 67,361,495,465,799,570 wei of its own deposit. From inside the range the specified arithmetic prices the native asset near 10^34 units of USDT0 per wei: an exact-output swap for 57,118,198,608 units, the whole USDT0 balance of the PoolManager, costs 1 wei and 1 wei of fee (its own price move has a 132 bit product and does not use the wide branch; the wide word appears once more, in the comparison at SwapMath.sol:89-91). take (src/PoolManager.sol:291-297) pays it from the balance all pools share. Any ERC-20 can stand in for USDT0, since the native asset sorts first and makes every token currency1. The amounts were computed twice: by the integer transcription tools/opdiff/v4math.py and by the repository's own TickMath, SqrtPriceMath and SwapMath compiled with solc 0.8.26 in a forge test of pure library calls (forge/test/PoolArith.t.sol); both give the same words.",
+   "impact": "[D] No loss under the specification, and nothing in this cycle or earlier ones shows that block 0x5860 returns a wrong word. If it returned a result at or below the remaining input at the comparison of src/libraries/SwapMath.sol:69, once, the loser would be every pool that holds USDT0 in the PoolManager, 57,118 USDT0 at the time of reading, and by the same construction every other ERC-20 it holds on Monad. The grade is D because the pool facts are RPC answers and the link to a fault is not shown; the arithmetic alone stands at B (two implementations agree).",
+   "preconditions": "A fault in the native code of block 0x5860 on the validators, which is unconfirmed. Everything else is in the hands of the one account that owns the positions, at the cost of gas. Lead L-1397 (a solver proof of the emitted instructions for every input) and a mined canary are the two things that decide it.",
+   "mitigations": "The deployer should send the canary of CANARY.md on Monad in a pool of its own with a test token as currency1 before this pool is used, so that the first validator run of block 0x5860 is one whose values are known in advance. Monitor: any transaction of 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866, any ModifyLiquidity with a negative liquidity change in this pool (the removal of the positions between the price and the range comes first), and its first Swap. The PoolManager has no pause, so on a wrong value the only steps are to warn holders of pooled ERC-20 balances on Monad and to ask the Monad team for a fix.",
+   "coreRefs": [
+    "src/libraries/SqrtPriceMath.sol:234-253",
+    "src/libraries/SwapMath.sol:63-99",
+    "src/libraries/Pool.sol:344-368",
+    "src/PoolManager.sol:226",
+    "src/PoolManager.sol:291-297"
+   ],
+   "sources": [
+    {
+     "url": "https://rpc.monad.xyz eth_getLogs (PositionManager Transfer to the account, 5,035 chunks, no gap), eth_getTransactionReceipt, eth_call name, symbol, decimals, balanceOf",
+     "supports": "the six positions, their owner, the token and the PoolManager balance; out/monad-actor.json, out/monad-pool-token.json"
+    },
+    {
+     "url": "https://rpc.monad.xyz eth_getBlockByNumber and eth_getBlockReceipts for blocks 126,401,989 to 126,803,473",
+     "supports": "no Swap log of the pool exists in headers whose hashes recompute; out/monad-bloom.json"
+    },
+    {
+     "url": "https://docs.monad.xyz/developer-essentials/changelog/releases",
+     "supports": "v0.16.7 is the release on mainnet since 26 November 2026"
+    }
+   ],
+   "evidence": "primary"
+  }
+ ],
+ "cleared": [
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "check": "What does acceptance of a block by MegaETH's public stateless validator bind of the word a wide MULMOD returns inside the PoolManager at pc 22892 (mm at src/libraries/FullMath.sol:24), pc 22921 (remainder at FullMath.sol:48) and pc 23678 (rounding test at FullMath.sol:112)? A build of the validator source at commit e1618ed7 replays each block once unplanted and records every wide execution, then replays it once per execution and kind with one wrong word written in the interpreter loop, and compares receipts root, logs bloom, gas used and the set of state updates with the unplanted replay.",
+   "result": "[A] The rule holds on every planted replay. Blocks replayed: 44,713, which is every one of the 44,711 blocks that hold a PoolManager log up to finalized block 33,267,760 and 2 blocks of the inherited list that hold none; all 44,713 reproduce their header. Plants ran on 12,804 of them (2,816 blocks from the low end of the block range and a seeded random draw of the rest, with at most 16 planted executions per site and block in the last 7,219); the other 31,909 were replayed once with the recorder only. 29,354 of them hold a wide execution of pc 22892, with 169,143 wide executions at pc 22892 and 22921 and 154,037 at pc 23678. Planted replays: 217,700, each fired exactly once (0 did not). A model of mulDiv written from FullMath.sol predicts for each plant whether the returned value changes. Predicted unchanged and rejected by the validator: 0. Predicted changed, frame not reverted, no explaining reason in the caller, and accepted: 0. So acceptance binds a word exactly through two channels: control flow (a different branch changes gas used) and the returned amount where the caller uses it. Low bit flip at pc 22892: rejected in 3,440 of 30,639 executions and in 1,594 of 9,043 blocks whose executions were all planted. High bit flip at pc 22892: rejected in 30,639 of 30,639 (prod1 leaves the range of FullMath.sol:30 and mulDiv reverts). Word off by one upward: 556 of 30,639; downward: 3,440 of 30,639. At pc 22921 a low bit flip is rejected in 18,400 of 30,639 executions and a high bit flip in 1,091 of 30,639. At pc 23678 a low bit flip, a high bit flip and plus one are accepted in all 46,457 planted replays, because only zero or nonzero is read. Recorded without a plant: 401,212 executions in 20,311 blocks. By the class of their operands a rejected low bit flip at pc 22892 is certain in 4,715 of those blocks, every flip is accepted in 9,723, and in 5,873 only frames that revert decide; of the planted low bit flips in such frames 8,195 of 10,006 were accepted. Grade A means here: every block reproduces the state root, receipts root, logs bloom and gas used of a header that the official endpoint and a second operator serve with the same hash below the finalized tag. No consensus signature was verified.",
+   "source": "research/network-risk/cycles/041/high-throughput.work/out/an-final.json (scripts/c41run.sh, scripts/analyse.py); validator source https://raw.githubusercontent.com/megaeth-labs/stateless-validator/e1618ed7f8b6d57d845a355cc3b98d0d35fd80a8/crates/stateless-core/src/executor.rs"
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "check": "What separates the executions at pc 22892 where a word off by one unit of prod1 passes from those where it is rejected? Each planted execution was put in one class from its recorded operands, return addresses and frame outcome, and one block of each class with a single wide execution was run again through the validator's unmodified validate_block path with the cycle 40 environment plant.",
+   "result": "[A] Five classes, counted for the plant of plus one at pc 22892 (30,639 executions). (a) Odd denominator, 9,511 executions, all accepted: twos at FullMath.sol:59 is 1, the factor at FullMath.sol:73 is 0 and prod1 never enters the result (example block 9,184,888). (c1) Even denominator in getNextSqrtPriceFromAmount0RoundingUp, 8,155 executions, all accepted: the wrong prod1 changes only the top v2(denominator) bits of the result and the cast to uint160 at src/libraries/SqrtPriceMath.sol:47 removes them (example block 9,180,791). (c2) Even denominator in getAmount0Delta for a step that does not reach its target, 3,257 accepted of 3,257: the amount is used only in the comparison at src/libraries/SwapMath.sol:69 and is overwritten at SwapMath.sol:77 (example block 16,042,161). (b) Frame that reverts either way, 9,160 accepted of 9,287 (example block 18,121,660). Value used (the step reaches its target, an exact-output or rounding-down amount, or modifyLiquidity), 429 rejected of 429 (example block 19,740,015). For minus one a sixth class appears: prod1 is 1 and becomes 0, mulDiv takes the 256 bit branch at FullMath.sol:33, gas used changes, and 1,224 of 1,224 are rejected (example block 20,085,147). The denominator was odd in 9,511 and even in 21,128 of the planted wide executions; its power of two v2 was 8 or more in 2,981 and at most 82, so where the value is used acceptance binds prod1 modulo 2^v2 and the range 1 to denominator minus 1. No plant changed state without changing the receipts root (0 cases), and 13,748 plants ended in a replay error because the changed path read state outside the witness, which the validator also reports as a failure. The unmodified validator path gave the same verdict as the driver on 30 of 30 single-execution blocks drawn by class and on 51 of 51 drawn with seed 4142. Planting all wide executions of a block at once is rejected exactly when one single plant is rejected in 24 of 24 blocks with two or more executions.",
+   "source": "research/network-risk/cycles/041/high-throughput.work/out/an-final.json fields classCounts and singleExecutionExamples; out/method2-classes.json; out/method2.json; out/blockor.json; src/libraries/FullMath.sol:59-75; src/libraries/SqrtPriceMath.sol:47; src/libraries/SwapMath.sol:67-77"
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "check": "Is the rule a property of the source for all inputs, or only of the operands the mined blocks happened to hold? Bit vector proofs over 256 bit words with z3 4.12.6, and a second route with plain integers.",
+   "result": "[B] Proved for all inputs: an odd denominator gives twos equal to 1 at FullMath.sol:59 and a factor of 0 at FullMath.sol:73 (P1); for each of the 256 powers of two 2^k the word after FullMath.sol:75 is equal for two values of prod1 exactly when they agree modulo 2^k (P2, 256 of 256 queries unsat); the seed at FullMath.sol:82 is odd and each step at FullMath.sol:86-91 keeps it odd, so the multiplication at FullMath.sol:99 is by a unit (P3). Nine planted false statements (twos equal to 1 for every denominator, and the modulus of P2 one bit too wide or too narrow at k of 1, 8, 96 and 200) all came back sat. One query that states the whole tail of mulDiv at once did not finish in 15 seconds and is not counted. The integer model equals floor and ceiling division on 154,122 random cases and on 4,000 operands directed at the borrow of FullMath.sol:25, 2,170 at the borrow of FullMath.sol:52 and 8,000 at power of two and smallest wide products; five faults planted in a copy of it (each borrow dropped, the plus one of FullMath.sol:73 dropped, five Newton steps, the rounding test dropped) are each caught by the directed set (3,676, 3,929, 10,207, 8,744 and 10,133 cases). Random operands alone reach the first borrow in 178 of 200,000 cases. Second implementation: the model, without a fault and with each of 18 faults (three sites, six kinds), equals the repository's own FullMath compiled by solc 0.8.26 and run by forge, and a Solidity copy of its text with one replaceable word, on 48,000 outputs over 1,200 operand triples (600 recorded in the census, 600 directed or random); 30 test contracts pass, and with one model output inverted per contract 30 fail.",
+   "source": "research/network-risk/cycles/041/high-throughput.work/scripts/z3rule.py, out/z3rule.json, scripts/z3rule_faults.py, out/z3rule-faults.json, scripts/model.py, scripts/model_faults.py, out/model-faults.json, scripts/forgevec.py, forge/src/Harness.sol, out/forge-test.log, out/forge-test-fault.log; src/libraries/FullMath.sol:14-116"
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "check": "Does acceptance bind the word at pc 23678 at all? A separate run planted zero there on 500 blocks drawn with seed 4145 from the blocks that hold a wide mulDivRoundingUp.",
+   "result": "[A] Yes, as zero or nonzero. A zero written at pc 23678 was rejected in 1,600 of 1,602 planted executions in 500 blocks, because the branch at FullMath.sol:112-113 is skipped and gas used changes; the ones that pass sit in frames that revert either way. A low bit flip planted on the same executions was accepted in 1,602 of 1,602.",
+   "source": "research/network-risk/cycles/041/high-throughput.work/out/an-zero23678.json (C41_K2=4,0 scripts/c41run.sh zero23678 raw/zero23678.txt)"
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L6",
+   "check": "The validator's block-list mode does not check that the pre-state of a witness is the post-state of the parent block (comment at the head of bin/stateless-validator/src/replay.rs). Is the pre-state root of each witness used here the state root of the parent header, and does a second operator serve the same blocks?",
+   "result": "[A] For all 44,713 blocks replayed the parent header read from the official endpoint has the hash the block names as parent (44,713 of 44,713) and a state root equal to the witness pre-state root (44,713 of 44,713). The endpoint of a second operator (mega-reth/v2.2.1-7d0dbf3@GS-Prod-TYO-VM4) serves the same hash and state root for 44,713 of 44,713 of the blocks. This ties each replay to the chain of headers two operators serve. It does not verify a consensus signature or the batch data on Ethereum.",
+   "source": "research/network-risk/cycles/041/high-throughput.work/out/megalink-final.json (scripts/megalink.py); https://raw.githubusercontent.com/megaeth-labs/stateless-validator/e1618ed7f8b6d57d845a355cc3b98d0d35fd80a8/bin/stateless-validator/src/replay.rs"
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "check": "Lead L-1393: literal operands of wide MULMOD counted dynamically. The census build carries a shadow stack in the interpreter loop (one tag per stack word: PUSH, copied by DUP and SWAP, folded from constants, with the dynamic basic block of its origin) and records the class of each operand of every wide MULMOD of every contract in the replayed blocks.",
+   "result": "[B] 8,663,213 wide MULMOD executions at 1,083 sites in 41,478 blocks, the whole history of blocks with a PoolManager log. 6,694,670 take a constant modulus; in 147,928 the modulus comes from a PUSH in an earlier basic block of the frame, which the static analysers of cycle 40 could not see. Modulus 2^96: 1 execution from a PUSH (contract 0x2b781c57e6358f64864ff8ec464a03fdaf9974ba pc 13593 in block 19,900,840, the PUSH in an earlier block; the block validates with the low bit flipped and with zero written there and fails with 2^256-1, so acceptance binds that run against large errors only), 27 folded in the block at 6 sites and 4 computed from constants along a path. Modulus 2^128 from a PUSH: 0. Modulus 10^6: 733 from a PUSH of the same block at 1 site and 1,120 from a PUSH of an earlier block at 1 site (0xec462cbffa8f385e6af8da003755b71e51451934:8535); the latter all sit in seven blocks, each of which validates with the low bit flipped and with 2^256-1 written into all 180 wide executions of that pc, so they are bound by nothing. Multiplicand 2^96 from a PUSH or folded: 0. Multiplicand 2^128 folded: 152,724 executions at 4 sites of other contracts. Inside the PoolManager only pcs 22892, 22921, 23678 ran wide in the whole history, with the modulus of pc 22892 a PUSH of the same block and no constant operand at the other two, so pcs 22585 and 22639 (site B) and the other literal sites have never run wide in a block with a PoolManager log. The tags agree with the two static analysers of cycle 40 on 25,972,519 operand slots; in 15,697 more the static method carries a constant over a conditional jump that falls through, where the shadow stack starts a new block; 7 slots disagree, all in one contract, where the shadow stack marks a word as folded in the block although one input came from an earlier block. That is a fault of the tag: class 3 is an upper bound and part of it belongs to class 4. Grade B: counts come from blocks whose headers the validator reproduces, and the operand classes rest on the shadow stack of this review checked against a static method that shares no code.",
+   "source": "research/network-risk/cycles/041/high-throughput.work/out/lit-final.json (scripts/litcensus.py); out/envplant-summary.txt; build/revm-interpreter/src/c41.rs"
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L5",
+   "check": "PoolManager logs of the whole MegaETH history reread from the endpoint (eth_getLogs in 1,664 contiguous chunks from block 0 to finalized block 33,267,760), and code, owner and protocol fee controller reread at the finalized tag.",
+   "result": "[D] 56,812 logs in 44,711 blocks: 55,109 Swap, 1,371 ModifyLiquidity, 143 Initialize, and no Donate log. The inherited block list of cycles 33 and 40 lacked 73 of these blocks and held 2 blocks without a PoolManager log. Runtime code is 24,009 bytes with sha256 3b2a403251a0d27f3e74271512d3dd4ff65860169c1b2c5a864f9c85b3887e47 and differs from the build of this checkout in the 20 bytes of its own address only. Owner 0xa107580f73bd797bd8b87ff24e98346d99f93ddb and protocol fee controller 0x0000000000000000000000000000000000000000 are as recorded. web3_clientVersion reads mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2 before and after: build unchanged, no rerun owed.",
+   "source": "https://mainnet.megaeth.com/rpc eth_getLogs, eth_getCode, eth_call at block 33,270,064; research/network-risk/cycles/041/high-throughput.work/raw/mega-pm-all.meta.json, out/profile-reads.json"
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "check": "Has any account built on MegaETH what one account built on Monad, a position of 2^96 liquidity or more that would let a swap run the wide branch of getAmount1Delta (pcs 22585 and 22639), which the producer has never run? Every ModifyLiquidity log of the PoolManager up to block 33,267,760 was read.",
+   "result": "[D] No. 1,371 ModifyLiquidity logs in 1,314 chunks, the same count as the full log scan; the largest absolute liquidity change is below 2^88. A wrong word there would also be seen: by the rule of this cycle a step that reaches its target on a wrong amount changes the Swap log, and the public validator rejects the block. The validator raises an alarm only: the producer's block stands either way.",
+   "source": "https://mainnet.megaeth.com/rpc eth_getLogs with topic 0xf208f4912782fd25c7f114ca3723a2d5dd6f3bcc3ac8db5af63baa85f711d5ec; research/network-risk/cycles/041/high-throughput.work/out/mega-modify.json"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "Lead L-1391: has a Swap of pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e been mined on Monad? Method 1: eth_getLogs for every event of the pool in contiguous 100 block chunks from block 126,300,000 to finalized block 126,803,473 on two operators. Method 2, which does not rest on eth_getLogs: every header from the pool's Initialize block 126,401,989 to 126,803,473 was fetched, its hash recomputed from its RLP, its parent link checked, and its logs bloom tested for the nine bits a Swap log of the pool must set; for every block that has them the receipts were fetched and the receipts root recomputed.",
+   "result": "[A] No Swap of the pool exists up to block 126,803,473, so compiled block 0x5860 still has no mined run and H2 is false in its first half. Method 1: 5,035 chunks with no gap on https://rpc.monad.xyz and 5,035 chunks on https://rpc-mainnet.monadinfra.com return the same 7 logs, one Initialize and six ModifyLiquidity. Method 2: 401,485 headers, 0 hash mismatches, 0 broken parent links, last hash 0x8a4d0c151011ec3ee7847ee0cf11d658ea4c7947c0a34cda3fca09ee5e2df51e equal to the finalized hash both operators reported; 581 blocks carry all nine bloom bits, their receipts roots recompute in 581 of 581, and their receipts hold 0 Swap logs of the pool. A bloom has no false negative, so the other 400,904 blocks hold none. 602 of 602 sampled header hashes (seed 4144) are the same on each of two other operators. Grade A means headers served with one hash by three operators at or below the finalized tag; no consensus signature was verified. A swap that reverted leaves no log and would not be seen.",
+   "source": "https://rpc.monad.xyz eth_getLogs, eth_getBlockByNumber, eth_getBlockReceipts; https://rpc-mainnet.monadinfra.com; https://monad-mainnet.drpc.org; research/network-risk/cycles/041/high-throughput.work/out/monad-bloom.json, out/monad-candidates-receipts.json, out/monadscan-official.json"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L2",
+   "check": "State of the same pool at block 126,803,473 read through extsload on three endpoints, as a check on the log scan that uses no log.",
+   "result": "[D] sqrtPriceX96 is 0x1a2698359a07260e831, the value of the Initialize log, the tick is -322,901, both fee growth words are 0 and liquidity is 23,571,148,348 on the official endpoint, monadinfra and dRPC. A pool that had swapped would show a moved price or a nonzero fee growth word at fee 9000. No Monad endpoint tried serves eth_getProof, so these words are RPC answers.",
+   "source": "https://rpc.monad.xyz eth_call extsload at block 126,803,473; research/network-risk/cycles/041/high-throughput.work/out/monad-pool-state.json"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "check": "All PoolManager logs on Monad from block 126,727,303 (the block after the cycle 40 scan) to 126,803,473: any Donate, any Swap with liquidity of 2^96 or more, any ModifyLiquidity of 2^96 or more.",
+   "result": "[D] 762 chunks with 0 missing hold 89,409 Swap logs and no Donate. The largest liquidity in a Swap log is below 2^87 and no ModifyLiquidity reaches 2^96. No other pool has run the wide branch of getAmount1Delta on the validators in this window. web3_clientVersion reads Monad/0.16.7: build unchanged, no rerun owed.",
+   "source": "https://rpc.monad.xyz eth_getLogs; research/network-risk/cycles/041/high-throughput.work/out/monad-all-official.json"
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L5",
+   "check": "Code, owner and protocol fee controller of the Monad PoolManager reread at finalized block 126,810,007.",
+   "result": "[D] Runtime code is 24,009 bytes with sha256 288b97729c9e4f346195d6d31cf7d1edf5eb13b352d538b338b2df0d85a7b0d3 and differs from the build of this checkout in the 20 bytes of its own address only (bytes 13618 to 13637). Owner 0xe783de89a7f0408687f051e3e6d0beb62719ebad and protocol fee controller 0x0000000000000000000000000000000000000000 are as recorded.",
+   "source": "https://rpc.monad.xyz eth_getCode, eth_call; research/network-risk/cycles/041/high-throughput.work/out/profile-reads.json"
+  },
+  {
+   "chainIds": [
+    143,
+    4326
+   ],
+   "lens": "L1",
+   "check": "Faults planted in this unit's own harness, and what each check caught.",
+   "result": "[D] Caught: a bloom bit flipped in every 1,000th Monad header before hashing (1 of 1 in the test range fails the hash check); one log data byte changed before the receipts trie (2 of 2 roots differ); class 2 read as class 0 in the literal aggregator (cross-block counts fall from 147,928 to 0); five faults in the copy of the mulDiv model (all caught); nine false statements given to z3 (all sat). The rule that copies the outcome of a low bit flip from plus one or minus one was checked against 9,024 direct low bit plants with 0 differences. Not caught by construction: a fault in the shadow stack that tags a word as a PUSH when the static analysers also call it a block literal, and a wrong word that both the control replay and the planted replay would compute alike.",
+   "source": "research/network-risk/cycles/041/high-throughput.work/out/monad-bloom-fault.json, out/rroot-fault.json, out/lit-fault.json, out/model-faults.json, out/z3rule-faults.json, out/an-final.json"
+  }
+ ],
+ "leads": [
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "priority": "medium",
+   "question": "Run the plant driver on the 31,909 PoolManager blocks that this cycle replayed with the recorder only (scripts/c41run.sh with C41_CAP=16 C41_K0=2,3,1 C41_K1=0,1 C41_K2=0 on raw/rec0.txt, rec1.txt and rec2.txt) and plant the 401,212 executions recorded without a plant.",
+   "why": "Plants ran on 2,816 blocks from the low end of the block range and a seeded random draw of the rest, 12,804 blocks in all, so the count of zero exceptions to the rule is a count over those. For the other blocks the verdict is read from the class of the recorded operands. Two orphaned node processes of cycle 40 (run_wasi.js, parent process 1) held two of the four cores during this cycle and were left alone; the owner may want to stop them."
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "priority": "medium",
+   "question": "After the canary swap of CANARY.md is mined on MegaETH: does scripts/envplant.sh reject a low bit flip and a plus one at PoolManager pcs 22585 and 22639 in that block?",
+   "why": "By the rule of this cycle the canary step binds the producer's word only if the wide amount of src/libraries/SqrtPriceMath.sol:250-252 is used and not merely compared at src/libraries/SwapMath.sol:69. The plant tells which of the two the mined step was, in one command per pc."
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "priority": "medium",
+   "question": "Has a Swap of pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e with a tick of 760,950 or more been mined after block 126,803,473, and does it equal the source formulas from the state before it?",
+   "why": "The pool still stands at its initial price with no swap. The first swap into the range of its 2^111 position is the validators' first run of compiled block 0x5860. scripts/monadbloom.py and scripts/rroot41.py find and bind the log; the replay is the part left."
+  },
+  {
+   "chainIds": [
+    143
+   ],
+   "lens": "L1",
+   "priority": "high",
+   "question": "Can the instructions Monad 0.16.7 emits for block 0x5860 return a word at or below 2^127 for a product of 2^256 or more (lead L-1397, by a bit vector proof over the emitted stream)?",
+   "why": "One account owns all liquidity of a native and USDT0 pool whose 2^111 position makes the wide branch reachable for dust, and the PoolManager holds 57,118 USDT0 of other pools. One word that is too small at the comparison of src/libraries/SwapMath.sol:69 would put the price inside the range, where the whole balance costs 1 wei. The solver proof of L-1397 or a canary mined by the deployer first decides it."
+  },
+  {
+   "chainIds": [
+    4326
+   ],
+   "lens": "L1",
+   "priority": "low",
+   "question": "Rebuild the census with the literal value of each constant operand in the record index (c41.rs LitKey) and rerun the literal census over all PoolManager blocks without plants (C41_CAP=0).",
+   "why": "The census of this cycle takes the value of a constant operand from one example per block, site and class. A routine that receives two different literals from two callers in one block would be counted under one of them. No site showed two values across blocks for a PUSH operand, so the effect is expected to be nil."
+  }
+ ],
+ "leadResults": [
+  {
+   "leadId": "L-1391",
+   "outcome": "inconclusive",
+   "answer": "No such Swap has been mined up to finalized block 126,803,473. No Swap of the pool exists at all: 401,485 headers from the pool's Initialize block were hash-checked and bloom-tested, the 581 candidate blocks have recomputed receipts roots and no Swap log of the pool, and eth_getLogs on two operators returns one Initialize and six ModifyLiquidity logs only. The pool reads its initial price, tick -322,901 and zero fee growth on three endpoints. The second half of the lead (equality with the source formulas) cannot be decided until a swap exists. Monad/0.16.7 is unchanged. New facts: currency1 of the pool is USDT0, of which the PoolManager holds 57,118; all six positions belong to one account, 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866; after removing three of them that account can walk the price to tick 760,950 at no cost, so the first run of block 0x5860 is at its discretion (second finding). A tail scan by eth_getLogs to finalized block 126,820,162 shows no further event of the pool, and the nonce of the owner was 860 at both reads."
+  },
+  {
+   "leadId": "L-1393",
+   "outcome": "cleared",
+   "answer": "Done with a shadow stack in the interpreter loop of the validator build, over every block with a PoolManager log (8,663,213 wide MULMOD executions in 41,478 blocks). 147,928 take the modulus from a PUSH in an earlier block of the frame. One takes 2^96 from such a PUSH (another contract, block 19,900,840; acceptance binds it against large errors only) and none takes 2^128. Modulus 10^6 reaches a MULMOD from an earlier-block PUSH in 1,120 executions of one contract, all in seven blocks that validate with any word planted there, so they bind nothing. Multiplicand 2^128 folded: 152,724 executions in other contracts. The PoolManager ran wide at pcs 22892, 22921, 23678 only. The tags agree with the static analysers of cycle 40 on 25,972,519 operand slots and disagree on 7, where a tag names a word folded in the block although one input came from an earlier block; class 3 is therefore an upper bound."
+  },
+  {
+   "leadId": "L-1394",
+   "outcome": "finding",
+   "answer": "Over 29,354 blocks with a wide execution of pc 22892 (all 44,711 PoolManager blocks of the history were replayed, 44,713 with the 2 extra blocks of the inherited list, plants on 12,804): a low bit flip is rejected in 1,594 of 9,043 blocks whose executions were all planted and in 3,440 of 30,639 executions; a high bit flip in every block and execution; plus one in 556 of 30,639 executions and minus one in 3,440 of 30,639. The caller and the denominator separate them: the flip passes for an odd denominator, under the uint160 cast of SqrtPriceMath.sol:47, in a getAmount0Delta that is only compared at SwapMath.sol:69, and in frames that revert; it is rejected where the amount is used or where prod1 becomes 0 and the shorter branch changes gas. The two verifier observations of cycle 40 are both reproduced (block 18,189,931 validates; block 33,234,995 fails). At pc 22921 a low bit flip is rejected in 18,400 of 30,639 executions, at pc 23678 never, and a zero at pc 23678 in 1,600 of 1,602. In the 20,311 blocks with executions recorded without a plant, the operand classes make a rejected low bit flip certain in 4,715 and an accepted one certain in 9,723; in the rest only frames that revert decide."
+  }
+ ],
+ "depth": {
+  "hypotheses": [
+   {
+    "id": "H1",
+    "claim": "On MegaETH the public stateless validator rejects a wrong word planted in a wide PoolManager MULMOD at pc 22892, 22921 or 23678 exactly when the word changes a receipt, the gas used or a storage or balance word of the block, so a wrong word passes only (a) when FullMath.mulDiv returns the same value with it (at pc 22892 the high limb prod1 is multiplied by 2^256/twos, which is 0 mod 2^256 for an odd denominator), (b) when the frame that computed it reverts either way, or (c) when the caller discards or rounds the value away, and no wide MULMOD in any validated block takes modulus 2^96, 2^128 or 10^6 or multiplicand 2^96 from a PUSH of the same frame when literals are followed dynamically on a shadow stack.",
+    "outcome": "false",
+    "note": "Two clauses, decided apart. The clause on what acceptance binds is true: 217,700 planted replays, 0 predicted unchanged and rejected, 0 predicted changed, used, and accepted. The classes found are the three registered ones, with (a) widened by the proofs to prod1 modulo 2^v2(denominator) and (c) split into the uint160 cast and the comparison. A fourth channel was not registered: a wrong word that changes a branch is caught through gas even when its value is discarded. The clause on literals is false for 10^6: 1,120 wide MULMOD executions of another contract take modulus 10^6 from a PUSH in an earlier block of the frame. It is also false for 2^96, by 1 execution in another contract whose modulus is a PUSH of an earlier block. It holds for 2^128 and for the multiplicand 2^96. Neither exception is a run that acceptance binds to the unit."
+   },
+   {
+    "id": "H2",
+    "claim": "A Swap event of the hookless Monad pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e with a tick of 760,950 or more has been mined, and its amounts, price, liquidity and tick equal the source formulas applied to the pool state of the parent block.",
+    "outcome": "false",
+    "note": "No Swap of the pool has been mined up to finalized block 126,803,473, by a log scan on two operators and by a bloom test of 401,485 hash-checked headers. The second half of the claim is therefore undecided and stays as a lead."
+   }
+  ],
+  "grades": {
+   "A": 6,
+   "B": 2,
+   "C": 0,
+   "D": 7
+  },
+  "cannotShow": [
+   "The plant shows what the validator would notice. It cannot show that the closed producer computes any word as specified where acceptance does not bind it; for those words nothing outside the producer exists.",
+   "12,804 of 44,711 PoolManager blocks were replayed with plants. 401,212 executions in 20,311 blocks were recorded and classified from their operands only. The count of zero exceptions is over the planted replays.",
+   "The block list comes from eth_getLogs, so a block where the PoolManager ran wide without emitting a log (a failed transaction, a quote) is in the census only if it also holds a PoolManager log.",
+   "The driver compares the set of state updates instead of recomputing the SALT root for each plant. The unmodified validator path was run on 105 blocks and agreed on all; no plant changed state without changing the receipts root, so the state root check was never the only one to fire and was not exercised alone.",
+   "A class 4 tag of the shadow stack marks a value computed from constants along the path taken. A compiler would not treat it as a constant when paths merge. The class 3 tag does not check where the inputs of a folded word came from, so class 3 is an upper bound. A fault that tags a word as a PUSH where the static analysers agree would pass the cross-check.",
+   "Nothing in this unit runs Monad's compiled code. Whether block 0x5860 returns the specified word on the validators is untested here; the second finding states what a wrong word would cost and who can trigger it.",
+   "On Monad a reverted swap leaves no log. The absence of a Swap is bound to headers three operators serve; no validator signature was verified, and the pool state is an RPC answer because eth_getProof is refused.",
+   "No consensus signature was verified on either network. Grade A here means header fields reproduced from a witness whose pre-state is the parent header's state root, with the same header hash on a second operator (MegaETH), or header hashes recomputed and equal on three operators (Monad)."
+  ],
+  "defence": [
+   "MegaETH, at the canary: after the swap of CANARY.md step 3 is mined in block N, run scripts/envplant.sh <name> N 0xacb7e78fa05d562e0a5d3089ec896d57d057d38e:22585 bit0, the same with plus1, and both again at pc 22639. Read back status validation_failed with a receipts root mismatch for each. A run that reads validated means the mined step only compared the wide amount (src/libraries/SwapMath.sol:69); then send the tighter canary of CANARY.md (fee 0, a step that reaches its target) and repeat.",
+   "MegaETH, monitor: run the unmodified public validator on every block with a PoolManager log and alert on any status other than validated (threshold one block). For the evidence table count only executions whose plant is rejected; scripts/c41run.sh gives the count per block.",
+   "MegaETH, monitor: alert on the first wide execution of a PoolManager MULMOD other than pcs 22892, 22921 and 23678 (the B and L lines of scripts/c41run.sh list them), and on the first Donate log (topic 0x29ef05caaff9404b7cb6d1c0e9bbae9eaa7ab2541feba1a9c4248594c08156cb). Compare the amounts with the source formulas within the hour.",
+   "Monad, monitor: every new block, test the logs bloom for the PoolManager address, the Swap topic and pool id 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e (scripts/monadbloom.py), fetch receipts on a hit and recompute the receipts root (scripts/rroot41.py). On the first Swap of that pool with tick 760,950 or more, replay it from the state of the parent block and compare amount0, amount1, sqrtPriceX96, liquidity and tick to the unit. A difference of one unit: stop new pools on Monad.",
+   "Monad, before pools are advertised: send the canary of CANARY.md in a pool of the deployer's own with a test token as currency1 and read back the Swap values listed there. Do it before account 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866 uses its pool; alert on any transaction of that account and on any ModifyLiquidity with a negative liquidity change in pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e.",
+   "Monad, at every client release: read web3_clientVersion and expect Monad/0.16.7 until a release is announced on docs.monad.xyz; on a change rerun the emitter checks of cycle 40 before pools are advertised.",
+   "Both networks at deployment: eth_getCode of the PoolManager must be 24,009 bytes and equal the build of this checkout outside bytes 13606 to 13637; sha256 3b2a403251a0d27f3e74271512d3dd4ff65860169c1b2c5a864f9c85b3887e47 on MegaETH and 288b97729c9e4f346195d6d31cf7d1edf5eb13b352d538b338b2df0d85a7b0d3 on Monad today.",
+   "No network is proposed to be held back on this evidence."
+  ]
+ },
+ "coverage": {
+  "tag": "final",
+  "runs": [
+   {
+    "run": "run-old0",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 902
+    },
+    "blockRecords": 902
+   },
+   {
+    "run": "run-old1",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 938
+    },
+    "blockRecords": 938
+   },
+   {
+    "run": "run-old2",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 976
+    },
+    "blockRecords": 976
+   },
+   {
+    "run": "run-rec0",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 10770
+    },
+    "blockRecords": 10770
+   },
+   {
+    "run": "run-rec1",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 10653
+    },
+    "blockRecords": 10653
+   },
+   {
+    "run": "run-rec2",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 10486
+    },
+    "blockRecords": 10486
+   },
+   {
+    "run": "run-shufA0",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 485
+    },
+    "blockRecords": 485
+   },
+   {
+    "run": "run-shufA1",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 522
+    },
+    "blockRecords": 522
+   },
+   {
+    "run": "run-shufA2",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 466
+    },
+    "blockRecords": 466
+   },
+   {
+    "run": "run-shufBa0",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 136,
+     "process_timeout": 1
+    },
+    "blockRecords": 136
+   },
+   {
+    "run": "run-shufBa1",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 462,
+     "process_timeout": 1
+    },
+    "blockRecords": 463
+   },
+   {
+    "run": "run-shufBa2",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 697
+    },
+    "blockRecords": 697
+   },
+   {
+    "run": "run-shufC0",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 2575
+    },
+    "blockRecords": 2575
+   },
+   {
+    "run": "run-shufC1",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 2328
+    },
+    "blockRecords": 2328
+   },
+   {
+    "run": "run-shufC2",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 2316
+    },
+    "blockRecords": 2316
+   },
+   {
+    "run": "run-t4",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 4
+    }
+   },
+   {
+    "run": "run-zero23678",
+    "client-before": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "client-after": "mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2",
+    "results": {
+     "validated": 500
+    }
+   }
+  ],
+  "kinds": {
+   "old and shufA": "22892: bit0, bit255, plus1, minus1; 22921: bit0, bit255, plus1; 23678: bit0, bit255, plus1; no cap",
+   "shufBa": "22892: plus1, minus1, bit255; 22921: bit0, bit255; 23678: bit0; no cap",
+   "shufC": "as shufBa with a cap of 16 planted executions per site and block",
+   "rec": "recorder only, no plants (C41_CAP=0)"
+  },
+  "order": "run-old: the 2,816 lowest block numbers of the inherited list, in three interleaved parts; shuf: the other blocks of raw/mega-pm-all.blocks.txt shuffled with random.Random(4141)",
+  "blockCoverage": {
+   "pmLogBlocks": 44711,
+   "replayed": 44713,
+   "pmLogBlocksNotReplayed": 0,
+   "replayedWithoutPmLog": [
+    3637444,
+    5176153
+   ]
+  }
+ }
+}
