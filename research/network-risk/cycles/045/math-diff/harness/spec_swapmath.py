@@ -76,6 +76,13 @@ def step():
         if not exin and f == 1000000 and rng.random() < 0.7:
             f = 999999
         rows.append([Sc, St, L, rem, f])
+    # deterministic grid: fees 0,1,typical,999999,1e6 x amounts 0,1,huge x both directions x exact in/out
+    for Sc in [Q, MINP + 1, MAXP - 1, 2 ** 120]:
+        for St in [MINP, MAXP, Sc, Sc + 1, Sc - 1, Sc // 2 + 1, min(MAXP, Sc * 2)]:
+            for L in [0, 1, 10 ** 18, (1 << 128) - 1]:
+                for rem in [0, 1, 2, 10 ** 18, (1 << 255) - 1, -1, -2, -(10 ** 18), -(1 << 255)]:
+                    for f in FEES:
+                        rows.append([Sc, St, L, rem, f])
     res = mdio.run("swstep", "sw_step(uint160,uint160,uint128,int256,uint24)", rows, 4)
     cnt = {"reached": 0, "notreached": 0, "exin": 0, "exout": 0, "fee1e6_exout_revert": 0}
     for (Sc, St, L, rem, f), (rv, w, raw) in zip(rows, res):

@@ -39,6 +39,8 @@ contract ModeToken {
             case 7 { revert(0, 0) } // empty revert
             case 8 { mstore(0, 1) return(1, 31) } // 31 bytes (value 1 in low byte)
             case 9 { mstore(0, not(0)) return(0, 32) } // all ones
+            case 10 { mstore(0, 0) return(0, 31) } // 31 zero bytes
+            case 11 { mstore(0, 0) return(0, 1) } // 1 zero byte
             default { mstore(0, 1) return(0, 32) }
         }
     }
@@ -59,6 +61,14 @@ contract CurrencyHarness {
             b := mload(0x40)
             clean := iszero(or(or(mload(b), mload(add(b, 0x20))), mload(add(b, 0x40))))
         }
+    }
+
+    // scratch word 0 holds 1 before the call (as it could after any earlier mstore(0, 1))
+    function transferDirtyScratch(Currency c, address to, uint256 amount) external {
+        assembly {
+            mstore(0, 1)
+        }
+        c.transfer(to, amount);
     }
 
     function transferDirtyTo(Currency c, uint256 toRaw, uint256 amount) external {
@@ -223,6 +233,23 @@ contract CurrencyHooksSpec is Test {
                 );
                 assertEq(rd, exp, string.concat("revert data mode ", vm.toString(m)));
             }
+        }
+    }
+
+    function test_erc20_short_returns_with_dirty_scratch() public {
+        for (uint256 m = 10; m < 12; m++) {
+            tok.setMode(m);
+            (bool ok,) = address(h).call(
+                abi.encodeCall(CurrencyHarness.transferDirtyScratch, (Currency.wrap(address(tok)), address(0xBEEF), 1))
+            );
+            assertFalse(ok, string.concat("short return accepted, mode ", vm.toString(m)));
+        }
+        for (uint256 m = 0; m < 10; m++) {
+            tok.setMode(m);
+            (bool ok,) = address(h).call(
+                abi.encodeCall(CurrencyHarness.transferDirtyScratch, (Currency.wrap(address(tok)), address(0xBEEF), 1))
+            );
+            assertEq(ok, _expectSuccess(m));
         }
     }
 

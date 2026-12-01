@@ -128,6 +128,37 @@ contract H {
         return (FixedPoint96.RESOLUTION, FixedPoint96.Q96, FixedPoint128.Q128);
     }
 
+    // ---- exhaustive loops (spec written from the NatSpec formulas, not from the implementation)
+    function ex_swapFee(uint16 p) external pure returns (uint256 bad, uint256 firstL) {
+        firstL = type(uint256).max;
+        for (uint256 l = 0; l <= 1000000; l++) {
+            uint24 got = ProtocolFeeLibrary.calculateSwapFee(p, uint24(l));
+            // p + ceil(l * (1e6 - p) / 1e6)
+            uint256 t = l * (1000000 - uint256(p));
+            uint256 e = uint256(p) + (t + 999999) / 1000000;
+            if (uint256(got) != e || e > 1000000) { bad++; if (firstL == type(uint256).max) firstL = l; }
+        }
+    }
+    function ex_fee24(uint256 start, uint256 n) external pure returns (uint256 bad, uint256 first) {
+        first = type(uint256).max;
+        for (uint256 x = start; x < start + n; x++) {
+            uint24 f = uint24(x);
+            bool ok = ProtocolFeeLibrary.getZeroForOneFee(f) == x % 4096
+                && ProtocolFeeLibrary.getOneForZeroFee(f) == x / 4096
+                && ProtocolFeeLibrary.isValidProtocolFee(f) == (x % 4096 <= 1000 && x / 4096 <= 1000)
+                && LPFeeLibrary.isDynamicFee(f) == (x == 8388608)
+                && LPFeeLibrary.isValid(f) == (x <= 1000000)
+                && LPFeeLibrary.isOverride(f) == ((x / 4194304) % 2 == 1)
+                && uint256(LPFeeLibrary.removeOverrideFlag(f)) == ((x / 4194304) % 2 == 1 ? x - 4194304 : x)
+                && TickBitmap_position_ok(int24(int256(x) - 8388608));
+            if (!ok) { bad++; if (first == type(uint256).max) first = x; }
+        }
+    }
+    function TickBitmap_position_ok(int24 t) internal pure returns (bool) {
+        (int16 w, uint8 b) = TickBitmap.position(t);
+        return int256(w) * 256 + int256(uint256(b)) == int256(t) ;
+    }
+
     // ---- TickBitmap (stateful). epoch separates independent scenarios.
     mapping(uint256 => mapping(int16 => uint256)) internal bm;
     uint256 internal epoch;

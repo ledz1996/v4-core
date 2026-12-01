@@ -60,6 +60,7 @@ def run(iso):
     return dict(status=status, killers=names[:3], n_failed=len(names), secs=round(dt, 1),
                 cmd=('FOUNDRY_PROFILE=%s ' % PROFILE if PROFILE == 'debug' else '') + ('FOUNDRY_FUZZ_RUNS=1000 ' if PROFILE == 'debug' else '') + ' '.join(cmd)), out
 
+SKIP=set(open(os.path.join(os.path.dirname(__file__),'skip_ids.txt')).read().split()) if os.path.exists(os.path.join(os.path.dirname(__file__),'skip_ids.txt')) else set()
 results = json.load(open(OUT)) if os.path.exists(OUT) else {}
 ORDER={'a':0,'e':1,'b':2,'c':3,'d':4}
 for idx, m in sorted(enumerate(M), key=lambda t:(ORDER[t[1]['cat']],t[0])):
@@ -68,6 +69,7 @@ for idx, m in sorted(enumerate(M), key=lambda t:(ORDER[t[1]['cat']],t[0])):
     if MODE == 'dry':
         print(mid, m['cat'], m['file'], line, '|', orig[:90], '=>', new[:90]); continue
     if ONLY and mid not in ONLY: continue
+    if mid in SKIP: continue
     entry = results.get(mid, dict(id=mid, category=m['cat'], file='src/' + m['file'], line=line, original=orig, mutated=new, note=m['note']))
     p = os.path.join(TREE, 'src', m['file'])
     orig_text = open(os.path.join(ORIG, m['file'])).read()

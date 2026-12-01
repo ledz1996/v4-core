@@ -51,8 +51,14 @@ def main():
     lim = Decimal(128) * Decimal(2).ln() / Decimal("1.0001").ln()
     R.check(MAX_T == int(lim) and MIN_T == -int(lim), f"MIN/MAX_TICK vs log_1.0001(2^128)={lim}")
 
-    # read dump
+    # produce the exhaustive dump with the compiled code
+    import subprocess, glob
     od = os.path.join(tree, "md", "out")
+    for f in glob.glob(os.path.join(od, "tickbulk.*.bin")):
+        os.remove(f)
+    r = subprocess.run(["forge", "test", "--match-test", "test_tickBulk", "-q"], cwd=tree,
+                       env=dict(os.environ, MD_TICKBULK="true"), capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     raw = b"".join(open(os.path.join(od, f"tickbulk.{k}.bin"), "rb").read() for k in range(28))
     n = MAX_T - MIN_T + 1
     assert len(raw) == 32 * n, len(raw)
@@ -90,6 +96,9 @@ def main():
         relhi = ((p - ceil_true) << P) / tv
         maxrelhi = max(maxrelhi, relhi)
         R.check(rel >= -2 ** -110 and relhi <= 2 ** -62, f"price bound t={t} rel={rel} relhi={relhi}")
+        # tight per-tick bound: with E = true/2^128 + true^2/2^224 (Q96 units),  -E <= code - true <= 1 + 2E
+        E = max((tv >> 128) + ((tv * tv) >> (224 + P)), 1)
+        R.check(-E <= (p << P) - tv <= (1 << P) + 2 * E, f"tight price bound t={t} code={p} err={((p << P) - tv) / (1 << P)} E={E / (1 << P)}")
         if t < MAX_T:
             R.check(t0 == t, f"tickAt(price(t))!=t t={t} got {t0}")
         if t > MIN_T:

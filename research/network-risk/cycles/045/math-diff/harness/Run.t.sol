@@ -74,4 +74,28 @@ contract Run is Test {
             k++;
         }
     }
+
+    /// Exhaustive: calculateSwapFee for every valid (protocolFee, lpFee) pair; fee/position helpers over all 2^24 inputs
+    function test_exhaust() public {
+        if (!vm.envOr("MD_EXHAUST", false)) return;
+        uint256 totalBad;
+        uint16[24] memory ps = [uint16(0), 1, 2, 3, 4, 5, 7, 8, 16, 64, 100, 125, 250, 333, 500, 512, 625, 777, 991, 997, 998, 999, 1000, 1000];
+        for (uint256 i = 0; i < ps.length; i++) {
+            uint256 p = ps[i];
+            (uint256 bad, uint256 firstL) = h.ex_swapFee(uint16(p));
+            if (bad != 0) emit log_named_uint("swapFee bad p", p);
+            if (bad != 0) emit log_named_uint("  first l", firstL);
+            totalBad += bad;
+        }
+        emit log_named_uint("swapFee pairs bad", totalBad);
+        uint256 bad24;
+        for (uint256 k = 0; k < 16; k++) {
+            (uint256 bad, uint256 first) = h.ex_fee24(k << 20, 1 << 20);
+            if (bad != 0) emit log_named_uint("fee24 first bad", first);
+            bad24 += bad;
+        }
+        emit log_named_uint("fee24 bad", bad24);
+        vm.writeFile("md/out/exhaust.txt", string.concat(vm.toString(totalBad), " ", vm.toString(bad24)));
+        assertEq(totalBad + bad24, 0);
+    }
 }

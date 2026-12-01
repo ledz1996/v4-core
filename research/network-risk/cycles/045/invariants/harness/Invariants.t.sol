@@ -277,6 +277,7 @@ contract InvariantsTest is Test {
     address[3] honestCurs;
     mapping(address => uint256) startHold;
     address[] allAddrs;
+    uint256 public seedFailures; // nonzero only under a planted fault
 
     function _sort(address a, address b) internal pure returns (Currency, Currency) {
         return a < b ? (Currency.wrap(a), Currency.wrap(b)) : (Currency.wrap(b), Currency.wrap(a));
@@ -490,7 +491,7 @@ contract InvariantsTest is Test {
         a.tu = tu;
         a.liq = liq;
         (bool ok,) = lp.act(a);
-        require(ok, "seed");
+        if (!ok) seedFailures++;
     }
 
     function _seedClaims(address c, uint256 amt) internal {
@@ -499,7 +500,7 @@ contract InvariantsTest is Test {
         a.cur = c;
         a.camt = amt;
         (bool ok,) = ch.act(a);
-        require(ok, "seed claims");
+        if (!ok) seedFailures++;
     }
 
     // ------------------------------------------------------------------ measurement
@@ -593,6 +594,7 @@ contract InvariantsTest is Test {
 
     // ------------------------------------------------------------------ invariant 3
     function check3_honestCanWithdraw() public {
+        assertEq(seedFailures, 0, "INV3 honest setup operation failed");
         assertEq(R.honestLoss(), 0, "INV3 honest op returned less than reference");
         if (R.honestBadRevert() != 0) emit log_bytes(R.lastBadRevert());
         assertEq(R.honestBadRevert(), 0, "INV3 honest op reverted (liveness)");
