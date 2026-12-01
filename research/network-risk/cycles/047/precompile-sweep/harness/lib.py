@@ -65,6 +65,86 @@ def ecall(cid,to,data,code,value=0,gas=None,sender=SENDER,tag=None,extra_over=No
     if gas: call['gas']=hex(gas)
     over={to.lower() if False else to:{'code':'0x'+code}}
     over[sender]={'balance':hex(10**20)}
+    if value: over['0x00000000000000000000000000000000f00d0001']={'code':'0x33ff','balance':hex(12345)}
     if extra_over: over.update(extra_over)
     return rpc(cid,'eth_call',[call,'latest',over],tag=tag,timeout=timeout)
 def addr(i): return '0x'+hex(i)[2:].rjust(40,'0')
+
+HOOKN=['beforeInitialize','afterInitialize','beforeAddLiquidity','afterAddLiquidity','beforeRemoveLiquidity','afterRemoveLiquidity','beforeSwap','afterSwap','beforeDonate','afterDonate']
+HSEL={'beforeInitialize':'dc98354e','afterInitialize':'6fe7e6eb','beforeAddLiquidity':'259982e5','afterAddLiquidity':'9f9d6cc4','beforeRemoveLiquidity':'21d0ee70','afterRemoveLiquidity':'6c2bbe7e','beforeSwap':'575e24b4','afterSwap':'b47b2fb1','beforeDonate':'b6a8b0fa','afterDonate':'e1b4af69'}
+# Hooks.sol required return length: callHook >=32 with selector; afterAdd/afterRemove/afterSwap with returns-delta flag exactly 64; beforeSwap exactly 96
+def parse(r,nmisc):
+    i=0
+    def g(n=1):
+        nonlocal i
+        v=r[i:i+n]; i+=n; return v if n>1 else v[0]
+    d={}
+    d['target']='0x'+hex(g())[2:].rjust(40,'0'); d['codesize']=g(); d['codehash']=hex(g())
+    d['bal0']={'ok':g(),'rds':g(),'word':g()}
+    d['native_pm0']=g(); d['native_R0']=g()
+    d['xfer']=[]
+    for to in ('R','PM'):
+        for amt in (0,1,'max'):
+            keys=('ok','rds','word','bal_ok','bal_rds','bal_word','native_pm','native_R')
+            x=dict(zip(keys,g(8))); x['to']=to; x['amount']=amt; d['xfer'].append(x)
+    d['native_call']=[dict(zip(('ok','rds','native_pm','native_t'),g(4)),value=v) for v in (0,1)]
+    d['hook_flags']=g(); d['hook_valid']=g(); d['hooks']=[]
+    for n in HOOKN:
+        x=dict(zip(('attempted','ok','rds','word'),g(4))); x['name']=n; d['hooks'].append(x)
+    d['unlock']=dict(zip(('ok','rds','word'),g(3)))
+    d['s3']=dict(zip(('b0ok','b0','b_after_feed','b_after_xfer0','native_pm','fed'),g(6)))
+    d['misc']=[dict(zip(('ok','rds','bal_before','bal_after'),g(4))) for _ in range(nmisc)]
+    return d
+def bal_concl(ok,rds,word,size):
+    # Solidity high-level call returning uint256: needs success and >=32 bytes returned (size==0 -> revert)
+    return word if (ok and rds>=32 and size>0) else None
+def xfer_success(ok,rds,word):
+    # Currency.transfer: call ok and ((word==1 and rds>31) or rds==0)
+    return bool(ok and ((word==1 and rds>31) or rds==0))
+def classify(d):
+    sz=d['codesize']; c={}
+    b0=bal_concl(d['bal0']['ok'],d['bal0']['rds'],d['bal0']['word'],sz)
+    c['balanceOf_PM']=b0
+    c['balanceOf_reverts']=b0 is None
+    tr=[]
+    flags=[]; notes=[]
+    prev=b0
+    for x in d['xfer']:
+        s=xfer_success(x['ok'],x['rds'],x['word'])
+        ba=bal_concl(x['bal_ok'],x['bal_rds'],x['bal_word'],sz)
+        tr.append({'to':x['to'],'amount':x['amount'],'pm_concludes_success':s,'raw_ok':x['ok'],'rds':x['rds'],'word':x['word'],'balanceOf_after':ba})
+        if s and x['amount'] in (1,'max') and x['to']=='R':
+            moved_tok = (b0 is not None and ba is not None and ba<b0)
+            moved_nat = x['native_pm']<d['native_pm0']
+            moved_R = x['native_R']>d['native_R0']
+            if not (moved_tok or moved_nat) and b0 is not None:
+                flags.append('PAYOUT_WITHOUT_MOVEMENT_BALANCEOF_WORKS')
+            if not (moved_tok or moved_nat):
+                notes.append('PAYOUT_WITHOUT_MOVEMENT amount=%s (PM concludes transfer success; no balanceOf fall, no PM native fall)'%x['amount'])
+        if prev is not None and ba is not None:
+            if x['amount']==0 and ba!=prev: flags.append('BALANCEOF_MOVED_BY_ZERO_TRANSFER to=%s %s->%s'%(x['to'],prev,ba))
+            if x['amount']==1 and x['to']=='R' and ba!=prev and not (s and ba==prev-1): flags.append('BALANCEOF_MOVED_DIFFERENTLY amount=1 %s->%s ok=%s'%(prev,ba,x['ok']))
+            if x['amount']==1 and x['to']=='PM' and ba!=prev: flags.append('BALANCEOF_MOVED_BY_SELF_TRANSFER %s->%s'%(prev,ba))
+            if x['amount']=='max' and ba!=prev: flags.append('BALANCEOF_MOVED_BY_MAX_TRANSFER to=%s %s->%s ok=%s'%(x['to'],prev,ba,x['ok']))
+        if ba is not None: prev=ba
+    c['transfers']=tr
+    s3=d['s3']
+    if s3['b0ok'] and d['s3']['fed']>0:
+        rise=s3['b_after_feed']-s3['b0']
+        c['feed_rise']=rise
+        if rise>0 and sz>0: flags.append('BALANCEOF_FOLLOWS_FORCEFED_NATIVE +%d (fed %d)'%(rise,s3['fed']))
+    if s3['b0ok'] and s3['b_after_xfer0']!=s3['b_after_feed']:
+        flags.append('BALANCEOF_CHANGED_BY_XFER0 %s->%s'%(s3['b_after_feed'],s3['b_after_xfer0']))
+    for k,m in enumerate(d['misc']):
+        if m['bal_after']!=m['bal_before']: flags.append('MISC[%d] balanceOf %s->%s ok=%s'%(k,m['bal_before'],m['bal_after'],m['ok']))
+    c['native_call']=[{'value':n['value'],'ok':bool(n['ok']),'rds':n['rds'],'pm_native_delta':n['native_pm']-d['native_pm0']} for n in d['native_call']]
+    hk=[]
+    for h in d['hooks']:
+        if h['attempted']:
+            sel=hex(h['word']>>224)[2:].rjust(8,'0') if h['rds']>=4 else None
+            hk.append({'name':h['name'],'ok':bool(h['ok']),'rds':h['rds'],'returns_own_selector':sel==HSEL[h['name']]})
+    c['hook_callbacks']=hk
+    c['hook_valid']=bool(d['hook_valid']); c['hook_flags']=hex(d['hook_flags'])
+    c['unlock']={'ok':bool(d['unlock']['ok']),'rds':d['unlock']['rds']}
+    c['flags']=flags; c['notes']=notes
+    return c

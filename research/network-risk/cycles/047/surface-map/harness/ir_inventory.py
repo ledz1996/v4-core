@@ -4,10 +4,7 @@ python3 -I ir_inventory.py  -> results/ir/ir_sites.json"""
 import re, json, os
 HERE = os.path.dirname(os.path.abspath(__file__)); R = os.path.join(HERE, '..', 'results', 'ir')
 lines = open(os.path.join(R, 'PoolManager.irOptimized.stripped.yul')).read().split('\n')
-mi = {}
-for l in open(os.path.join(R, 'PoolManager.methodIdentifiers.json')):
-    m = re.match(r'\|\s*(\S.*?)\s*\|\s*([0-9a-f]{8})\s*\|', l)
-    if m and m.group(2) != 'Identifier': mi[m.group(2)] = m.group(1)
+mi = {v: k for k, v in json.load(open(os.path.join(R, 'PoolManager.methodIdentifiers.json'))).items()}
 OPS = ['mulmod', 'addmod', 'sdiv', 'smod', 'byte(', 'exp(', 'mcopy', 'call(', 'staticcall', 'delegatecall', 'callcode', 'tload', 'tstore', 'returndatacopy', 'calldatacopy', 'keccak256', 'selfbalance', 'balance(', 'extcodesize', 'extcodehash', 'gas()', 'sar(', 'signextend', 'sstore', 'sload', 'create', 'selfdestruct', 'origin', 'timestamp', 'number', 'chainid', 'coinbase', 'prevrandao', 'basefee', 'blobbasefee', 'blobhash', 'blockhash', 'gaslimit', 'gasprice', 'codecopy', 'pc()']
 RE_FN = re.compile(r'^\s*function (\w+)\(')
 RE_CASE = re.compile(r'^\s*case (0x[0-9a-f]{8}) \{')

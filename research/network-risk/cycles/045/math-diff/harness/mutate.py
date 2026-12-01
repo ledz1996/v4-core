@@ -30,6 +30,8 @@ MUTANTS = [
     ("swap_cmp", L + "SwapMath.sol", "if (uint256(amountRemaining) >= amountOut) {", "if (uint256(amountRemaining) + 1 >= amountOut) {", ["spec_swapmath.py"]),
     ("swap_target", L + "SwapMath.sol", "let nextOrLimit := xor(lt(sqrtPriceNextX96, sqrtPriceLimitX96), and(zeroForOne, 0x1))",
      "let nextOrLimit := xor(iszero(gt(sqrtPriceNextX96, sqrtPriceLimitX96)), and(zeroForOne, 0x1))", ["spec_swapmath.py"]),
+    ("swap_target2", L + "SwapMath.sol", "let nextOrLimit := xor(lt(sqrtPriceNextX96, sqrtPriceLimitX96), and(zeroForOne, 0x1))",
+     "let nextOrLimit := xor(lt(sqrtPriceNextX96, sqrtPriceLimitX96), and(zeroForOne, 0x0))", ["spec_swapmath.py", "target"]),
     ("liq_mask", L + "LiquidityMath.sol", "if shr(128, z) {", "if shr(129, z) {", ["spec_misc.py", "liquiditymath"]),
     ("safecast_cmp", L + "SafeCast.sol", "if (x >= 1 << 127) SafeCastOverflow", "if (x > 1 << 127) SafeCastOverflow", ["spec_misc.py", "safecast"]),
     ("bitmap_mask", L + "TickBitmap.sol", "uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);",

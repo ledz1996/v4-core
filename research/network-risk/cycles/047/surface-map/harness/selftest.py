@@ -245,6 +245,23 @@ def controls(report):
     return sum(1 for v in out.values() if v['planted_fault_mismatches'] == 0)
 
 
+def bit_checks(report):
+    """Exhaustive over single bits and neighbours: msb/lsb for 2^k, 2^k-1, 2^k+1, 3*2^k, all-ones shifted; 256 positions each."""
+    xs = []
+    for k in range(256):
+        for v in (1 << k, (1 << k) - 1, (1 << k) + 1, (3 << k) % P.M256, ((1 << 256) - 1) >> k, ((1 << 256) - (1 << k)) % P.M256):
+            if v: xs.append(v)
+    xs = sorted(set(xs))
+    bad = 0
+    for sig, f in (('mostSignificantBit(uint256)', P.msb), ('leastSignificantBit(uint256)', P.lsb)):
+        res = pr.batch([(sig, [x], ['uint8']) for x in xs])
+        for x, (k, v) in zip(xs, res):
+            if k != 'ok' or v[0] != f(x): bad += 1
+    report['BitMath_exhaustive'] = {'values_each': len(xs), 'mismatches': bad}
+    print('BitMath_exhaustive', report['BitMath_exhaustive'])
+    return bad
+
+
 def main():
     report = {'seed': args.seed, 'rpc': args.rpc, 'addr': args.addr, 'cases': {}, 'total_calls': 0}
     allbad = 0
@@ -262,7 +279,8 @@ def main():
     tb_bad = tb_checks(report)
     # ---- parse* + transient slots
     misc_bad = misc_checks(report)
-    c_bad = const_checks(report)
+    bb = bit_checks(report)
+    c_bad = const_checks(report) + bb
     ctl_missed = controls(report)
     report['negative_controls_missed'] = ctl_missed
     report['total_mismatches'] = allbad + tm_bad + tb_bad + misc_bad + c_bad

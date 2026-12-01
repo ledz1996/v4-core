@@ -9,7 +9,6 @@ import {ModifyLiquidityParams, SwapParams} from "../src/types/PoolOperation.sol"
 import {BalanceDelta} from "../src/types/BalanceDelta.sol";
 import {Hooks} from "../src/libraries/Hooks.sol";
 
-contract Feeder { constructor(address to) payable { selfdestruct(payable(to)); } }
 
 contract Driver {
     uint256 constant FIXED = 115; // 8 head + 48 transfers + 8 native calls + 42 hooks + 3 unlock + 6 sync-to-settle
@@ -140,10 +139,15 @@ contract Driver {
             (uint256 b0ok,, uint256 b0) = _bal(t, g);
             i = _put(r, i, b0ok); i = _put(r, i, b0);
             uint256 bF = b0;
+            uint256 n0 = address(this).balance;
             if (fed > 0) {
-                new Feeder{value: fed}(address(this));
+                // FUNDER (state-override code `CALLER SELFDESTRUCT`, balance override) pushes its balance to us
+                // with SELFDESTRUCT: native value arrives with no call value and no code run here.
+                (bool fok,) = payable(address(0xf00d0001)).call("");
+                fok;
                 (, , bF) = _bal(t, g);
             }
+            fed = address(this).balance - n0;
             i = _put(r, i, bF);
             _xfer(t, R, 0, g);
             (, , uint256 bT) = _bal(t, g);
@@ -170,23 +174,26 @@ contract Driver {
     }
 }
 
-// Light scan used for enumeration: code size, code hash, and the gas / result of a STATICCALL with empty input
-// (a warm precompile costs ~100 gas, a cold empty account ~2600).
+// Light scan used for enumeration: warmth of the account (gas of EXTCODESIZE before anything touches it:
+// ~100 = warm = precompile or tx-level warm set, ~2600 = cold), code size, hash, and a STATICCALL with empty input.
 contract Scanner {
     function scan(address[] calldata targets, uint256 g) external view returns (uint256[][] memory res) {
         res = new uint256[][](targets.length);
         for (uint256 k = 0; k < targets.length; k++) {
             address t = targets[k];
-            uint256 sz; uint256 h; uint256 ok; uint256 rds; uint256 used;
+            uint256 sz; uint256 h; uint256 ok; uint256 rds; uint256 used; uint256 wg;
             assembly {
-                sz := extcodesize(t) h := extcodehash(t)
                 let g0 := gas()
+                sz := extcodesize(t)
+                wg := sub(g0, gas())
+                h := extcodehash(t)
+                g0 := gas()
                 ok := staticcall(g, t, 0, 0, 0, 0)
                 used := sub(g0, gas())
                 rds := returndatasize()
             }
-            res[k] = new uint256[](6);
-            res[k][0] = uint256(uint160(t)); res[k][1] = sz; res[k][2] = h; res[k][3] = ok; res[k][4] = rds; res[k][5] = used;
+            res[k] = new uint256[](7);
+            res[k][0] = uint256(uint160(t)); res[k][1] = sz; res[k][2] = h; res[k][3] = ok; res[k][4] = rds; res[k][5] = used; res[k][6] = wg;
         }
     }
 }
