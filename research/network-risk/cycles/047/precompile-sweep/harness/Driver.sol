@@ -94,10 +94,12 @@ contract Driver {
         external payable returns (uint256[][] memory res)
     {
         res = new uint256[][](targets.length);
-        uint256 fed = msg.value;
+        // bit 200 of g is an alternative feed switch for networks whose RPC refuses eth_call with value (Tempo)
+        bool feed = msg.value > 0 || (g >> 200) != 0;
+        g = g & ((uint256(1) << 200) - 1);
         for (uint256 k = 0; k < targets.length; k++) {
-            res[k] = _one(targets[k], recipient, misc, g, fed);
-            fed = 0; // value only force-fed for the first target of a call
+            // feed > 0 selects the force-feed leg: funder k (state-override code CALLER SELFDESTRUCT) is used for target k
+            res[k] = _one(targets[k], recipient, misc, g, feed ? 0xf00d0001 + k : 0);
         }
     }
 
@@ -140,14 +142,15 @@ contract Driver {
             i = _put(r, i, b0ok); i = _put(r, i, b0);
             uint256 bF = b0;
             uint256 n0 = address(this).balance;
+            uint256 feedAddr = fed;
             if (fed > 0) {
                 // FUNDER (state-override code `CALLER SELFDESTRUCT`, balance override) pushes its balance to us
                 // with SELFDESTRUCT: native value arrives with no call value and no code run here.
-                (bool fok,) = payable(address(0xf00d0001)).call("");
+                (bool fok,) = payable(address(uint160(fed))).call("");
                 fok;
                 (, , bF) = _bal(t, g);
             }
-            fed = address(this).balance - n0;
+            fed = feedAddr > 0 ? address(this).balance - n0 : 0;
             i = _put(r, i, bF);
             _xfer(t, R, 0, g);
             (, , uint256 bT) = _bal(t, g);

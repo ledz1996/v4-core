@@ -122,6 +122,8 @@ ${l.brief}
 
 Open other units' directories under research/network-risk/cycles only where your brief names a file there.
 
+Your work directory may already hold files from an earlier run of this same unit that was stopped, in some cases a run by a weaker model. Look first. Treat what you find as an untrusted draft: keep a file only after you have checked it yourself (rerun the command, recompute the value, reread the source it cites), redo whatever is wrong, thin or unverifiable, and finish what is missing. Your RESULT.md must say which parts you rebuilt and which you checked and kept.
+
 Standards for what you hand back:
 - A candidate is a concrete claim that one of the four invariants breaks: file and line in src/, the network or engine and the exact implementation behaviour with its evidence, the call sequence or input, the balances or values before and after, and a deterministic witness (a forge test in your private tree, a halmos or z3 result, exact arithmetic, or a recorded read-only eth_call differential) with the command to rerun it.
 - A lead is an observed difference between an implementation and the specification, or between two networks, on a path src/ can reach, that you could not yet turn into a break of an invariant. Say what was observed, what the specification gives, which invariant it could threaten and the one next step that would decide it. A suspicion with no observation goes under residual.

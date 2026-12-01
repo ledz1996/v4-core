@@ -68,8 +68,8 @@ A surface counts as clean only when a machine check passed and a planted fault m
 | TickBitmap, LiquidityMath, SafeCast, ProtocolFeeLibrary, LPFeeLibrary | Set model over 400 flip and query scenarios; halmos over full domains for SafeCast, LiquidityMath, the fee getters and validity; exhaustive loops for calculateSwapFee and the 24-bit helpers | 0 mismatches | 92,161 + 40,007 + 180,059 + 116,541 + 210,236 | 25 single-fault mutants across the libraries: 24 detected, 1 equivalent and its replacement detected | clean | 45 |
 | Types, bit packing, transient slots, assembly blocks, Currency.transfer, Hooks, ERC-6909 | halmos over full 256-bit domains for every custom type, slot formula and hook flag; forge fuzz at 50,000 runs (seed 0x045a) for Currency.transfer, the hook call path, CustomRevert, ERC-6909 against a reference model, Extsload and Exttload; exhaustive runs over every tick and every tick spacing | no defect. One cosmetic point: CustomRevert.bubbleUpAndRevertWith leaves ABI padding unzeroed when memory is dirty; it cannot move funds. | all halmos queries pass; 50,000 runs per fuzz test | 39 planted faults: 33 caught at once, 3 are equivalent under type cleanup, 3 caught after the test was strengthened or by a halmos counterexample | clean | 45 |
 | PoolManager as a whole: four custody and liveness invariants under a multi-actor fuzzing campaign, then under models of network differences | Foundry invariant suite with a ghost ledger, with and without --isolate, eight planted mutants as controls | running |  |  | under check | 45 |
-| Where the repository's tests are blind | forge coverage in both modes, a mutant sweep of guards, comparisons, rounding and transient writes | running |  |  | under check | 45 |
-| Math and accounting libraries, full domain | halmos and z3 against first-principles specifications, with a SAT control for every proof | running |  |  | under check | 47 |
+| Where the repository's tests are blind | forge coverage in both modes; a sweep of about 120 mutants over guards, comparisons, rounding, masks and transient writes, survivors rechecked under the default profile | running |  |  | under check | 47 |
+| Math and accounting libraries, full domain | z3 on a bit-vector model of FullMath, rounding-direction theorems for SqrtPriceMath and SwapMath, theorems on the delta count, settle, mint, burn and clear, each with a SAT control | running |  |  | under check | 47 |
 
 ## Where the repository's tests disagree with the source
 
@@ -93,7 +93,7 @@ Grouped by the software that actually executes the code, not by network. The eng
 
 ## Phase 3.2: precompiles, system contracts and native faces
 
-Confirmed in cycle 45 from deployed code, call results and client source. Cycle 47 extends this to every fixed address of every network, probed from the PoolManager's own address through a state override, so effects on its real balances are visible.
+Read in cycle 45 from deployed code, call results and client source. That catalog was produced by a weaker model, so cycle 47 rechecks every entry and extends the probe to every fixed address of every network, called from the PoolManager's own address through a state override so effects on its real balances are visible.
 
 | Mechanism | Networks | Touches | What an ordinary account gets | State | Evidence |
 |---|---|---|---|---|---|
@@ -147,9 +147,9 @@ What shows a check would have caught a real fault. Filled as units report.
 
 | Cycle | Date | State | What ran | Result |
 |---|---|---|---|---|
-| 47 | 2026-12-01 | running | Workflow couple.js. Seven units: sensitivity map from the optimized IR with a probe contract, engine census with handler source, targeted arithmetic differentials for the Go engines and for the Rust, C++ and compiled engines, a sweep of every system address from the PoolManager's own address, rollback and gas lifecycle probes on every network, full-domain symbolic checks. Then verification of each candidate and a critic. | Running. |
+| 47 | 2026-12-01 | running | Workflow couple.js, relaunched at 13:20 UTC on Opus and the session model only, as the owner asked. Eight units: sensitivity map from the optimized IR with a probe contract, engine census with handler source, coverage and mutant map, targeted arithmetic differentials for the Go engines and for the Rust, C++ and compiled engines, a sweep of every system address from the PoolManager's own address, rollback and gas lifecycle probes on every network, symbolic proofs. Then verification of each candidate and a critic. | Running. Files left by the first launch, some written by a weaker model, are treated as untrusted drafts: each unit checks or rebuilds them. |
 | 46 | 2026-12-01 | stopped | Workflow hunt.js with five reading and modelling lenses. | Stopped after a few minutes when the owner replaced the instruction. Nothing to carry over. |
-| 45 | 2026-12-01 | running | The coordinator read all of src/. Five units: exact-arithmetic check of the math libraries, packing and assembly check, stateful invariant campaign, coverage and mutant map, catalog of network differences. | Catalog finished: 34 confirmed differences, none lets an ordinary account move the PoolManager's balance. Math libraries finished clean against exact arithmetic with 25 planted faults as controls. Packing and assembly check finished clean with 39 planted faults. Two units still running (invariant campaign, coverage and mutant map). |
+| 45 | 2026-12-01 | running | The coordinator read all of src/. Five units: exact-arithmetic check of the math libraries, packing and assembly check, stateful invariant campaign, coverage and mutant map, catalog of network differences. | Catalog finished: 34 confirmed differences, none lets an ordinary account move the PoolManager's balance. Math libraries finished clean against exact arithmetic with 25 planted faults as controls. Packing and assembly check finished clean with 39 planted faults. The invariant campaign is still running. The coverage and mutant map was stopped and moved to cycle 47 on Opus. |
 | 44 | 2026-12-01 | stopped | Last move of the review game. | Arc's lowest base fee is 20 gwei by storage proof, so the Arc rounding cannot pay. |
 | 42 to 43 | 2026-12-01 | merged | Review game: transient state shared by several callers, the settle subtraction with a native face, balances that change with no transfer. | Shared transient state is harmless. The Arc rounding was found and measured. |
 | 1 to 41 | 2026-11-22 to 2026-11-30 | merged | Network profiles, client and opcode checks, token and governance findings. | Kept only as an address book for repositories, commits and endpoints, as the instruction requires. |
@@ -160,6 +160,7 @@ What shows a check would have caught a real fault. Filled as units report.
 |---|---|
 | Rules every unit works under | `research/network-risk/HUNT.md` |
 | Workflow of a coupled-hunt cycle | `research/network-risk/workflow/couple.js` |
+| Models | Opus and the session model only, from cycle 47 on. Results of earlier units that ran on a weaker model are marked where they are used. |
 | Cycle 47 unit results, harness sources and raw RPC answers | `research/network-risk/cycles/047/<unit>/RESULT.md, harness/, results/, raw/` |
 | Cycle 45 unit results | `research/network-risk/cycles/045/<unit>/RESULT.md` |
 | Private tree recipe | `mkdir tree && cp -r src test foundry.toml remappings.txt snapshots tree/ && ln -s /home/user/v4-core/lib tree/lib` |

@@ -10,7 +10,7 @@ RECIP='0x1111111111111111111111111111111111111111'
 _ctx=ssl.create_default_context(cafile='/root/.ccr/ca-bundle.crt')
 _last={}
 BLOCKED={}
-def rpc(cid,method,params,tag=None,pace=0.4,timeout=60):
+def rpc(cid,method,params,tag=None,pace=0.8,timeout=60):
     url=NET[cid]['rpc']
     if (cid,method) in BLOCKED: return {'error':'blocked-earlier:'+BLOCKED[(cid,method)]}
     dt=time.time()-_last.get(cid,0)
@@ -58,14 +58,15 @@ def dec_arr2(h):
         eo=base+32+W(base+32+32*i)
         ln=W(eo); out.append([W(eo+32+32*j) for j in range(ln)])
     return out
-def ecall(cid,to,data,code,value=0,gas=None,sender=SENDER,tag=None,extra_over=None,timeout=120):
+def ecall(cid,to,data,code,value=0,gas=None,sender=SENDER,tag=None,extra_over=None,timeout=120,feed=False):
     pm=NET[cid]['poolManager']
     call={'from':sender,'to':to,'data':data}
     if value: call['value']=hex(value)
     if gas: call['gas']=hex(gas)
     over={to.lower() if False else to:{'code':'0x'+code}}
     over[sender]={'balance':hex(10**20)}
-    if value: over['0x00000000000000000000000000000000f00d0001']={'code':'0x33ff','balance':hex(12345)}
+    if value or feed:
+        for k in range(16): over[addr(0xf00d0001+k)]={'code':'0x33ff','balance':hex(12345)}
     if extra_over: over.update(extra_over)
     return rpc(cid,'eth_call',[call,'latest',over],tag=tag,timeout=timeout)
 def addr(i): return '0x'+hex(i)[2:].rjust(40,'0')
