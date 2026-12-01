@@ -424,16 +424,19 @@ contract InvariantsTest is Test {
             R.addHook(address(re));
         }
 
-        // honest seed state
-        for (uint8 p = 0; p < 2; p++) {
+        // honest seed state (NOSEED=1 starts empty so that every state change is made by the fuzzed campaign)
+        bool noseed = vm.envOr("NOSEED", uint256(0)) == 1;
+        for (uint8 p = 0; p < 2 && !noseed; p++) {
             PoolKey memory k = R.key(p);
             int24 ts = k.tickSpacing;
             _seed(p, TickMath.minUsableTick(ts), TickMath.maxUsableTick(ts), 1e22);
             _seed(p, -10 * ts, 10 * ts, 1e21);
             _seed(p, ts, 20 * ts, 1e20);
         }
-        _seedClaims(address(0), 1e21);
-        _seedClaims(address(T0), 1e21);
+        if (!noseed) {
+            _seedClaims(address(0), 1e21);
+            _seedClaims(address(T0), 1e21);
+        }
         // start holdings for invariant 1 (before the attacker seeds its own pools)
         for (uint256 c = 0; c < 3; c++) {
             startHold[honestCurs[c]] = _attackerHolding(honestCurs[c]);
@@ -442,7 +445,7 @@ contract InvariantsTest is Test {
         Op memory op;
         Op[] memory ops = new Op[](1);
         uint256 nk = R.nKeys();
-        for (uint256 q = 2; q < nk; q++) {
+        for (uint256 q = 2; q < nk && !noseed; q++) {
             op.kind = 2;
             op.i = uint8(q);
             op.j = 0;

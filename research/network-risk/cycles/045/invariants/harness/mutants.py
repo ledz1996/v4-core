@@ -74,7 +74,7 @@ def main():
         rc, out = run("forge build 2>&1 | tail -3", MT, timeout=1800)
         res = {"file": f, "build_s": round(time.time() - t0)}
         caught = None
-        for cfg in [dict(MODEL="0", PFEE="1"), dict(MODEL="1", PFEE="1")]:
+        for cfg in ([dict(MODEL="0", PFEE="1", NOSEED="1")] if os.environ.get("NOSEED") else [dict(MODEL="0", PFEE="1"), dict(MODEL="1", PFEE="1")]):
             shutil.rmtree(os.path.join(MT, "cache", "invariant"), ignore_errors=True)
             env = dict(cfg, FOUNDRY_INVARIANT_RUNS=os.environ.get("MRUNS", "200"), FOUNDRY_INVARIANT_DEPTH="50")
             t0 = time.time()
@@ -95,7 +95,7 @@ def main():
     # restore pristine src at the end
     shutil.rmtree(os.path.join(MT, "src"))
     shutil.copytree(ORIG, os.path.join(MT, "src"))
-    out = os.path.join(WORK, "mutants_result.json")
+    out = os.path.join(WORK, "mutants_result_noseed.json" if os.environ.get("NOSEED") else "mutants_result.json")
     old = {}
     if os.path.exists(out):
         old = json.load(open(out))
