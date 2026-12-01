@@ -4,6 +4,8 @@ This directory holds a standing review of one question: on which of the 21 netwo
 
 The attacker has no role: no owner or fee controller keys, no token admin keys, no sequencer or validator power, no governance vote. The victims are ordinary liquidity providers, swappers and holders of ERC-6909 claims. Hazards that need a privileged party are recorded with an `actor` label and kept out of the main findings.
 
+Since 2026-12-01 the review is run as the game written in `GAME.md`: one cycle decides at most two cells of `state/plant-matrix.json` (rendered as `PLANT-MATRIX.md`), with `workflow/game.js`, and the question whether a network executes the source as written is closed. `tools/matrix.py` records decisions. The sections below describe the earlier loop and remain for the tools they document.
+
 The review runs in cycles. Each cycle reads the state left by the one before it, does a bounded amount of new work, and writes the state back. Nothing depends on a single long session, so the loop can run for as long as someone keeps starting cycles.
 
 ## Where to look

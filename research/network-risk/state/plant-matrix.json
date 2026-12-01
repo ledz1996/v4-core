@@ -1,0 +1,181 @@
+{
+ "schema": 1,
+ "built": "2026-12-01",
+ "rules": "research/network-risk/GAME.md",
+ "values": [
+  "unknown",
+  "harmless",
+  "plant"
+ ],
+ "note": "Unknown is the default and is not stored. A cell is keyed '<row id>|<assumption id>'. Rows were re-read against src/ on the build date. Not a row: the TickMath fuzz failure explained in cycles/040/own-check.work/RESULT.json, unless a later test shows funds moving.",
+ "columns": [
+  {
+   "id": "A1",
+   "title": "Transient storage lives for exactly one transaction"
+  },
+  {
+   "id": "A2",
+   "title": "Token balances change only through transfers"
+  },
+  {
+   "id": "A3",
+   "title": "The native asset is address(0), moves only by value transfer, and has no second face"
+  },
+  {
+   "id": "A4",
+   "title": "ERC-20 calls behave like calls to ordinary contracts"
+  },
+  {
+   "id": "A5",
+   "title": "Everything the PoolManager holds can be borrowed for free inside one transaction"
+  },
+  {
+   "id": "A6",
+   "title": "One address holds the funds of every pool"
+  },
+  {
+   "id": "A7",
+   "title": "Code at a hook address stays what it was"
+  },
+  {
+   "id": "A8",
+   "title": "address(this) identifies the contract"
+  },
+  {
+   "id": "A9",
+   "title": "Gas limits leave room for the worst swap"
+  },
+  {
+   "id": "A10",
+   "title": "Opcodes used by the bytecode exist and cost roughly what they cost on Ethereum"
+  },
+  {
+   "id": "A11",
+   "title": "Raw storage reads are harmless"
+  },
+  {
+   "id": "A12",
+   "title": "The owner and the protocol fee controller are who Uniswap governance says they are"
+  },
+  {
+   "id": "A13",
+   "title": "The same address on another chain is the same contract"
+  },
+  {
+   "id": "A14",
+   "title": "Blocks do not get rewritten after funds leave"
+  }
+ ],
+ "rows": [
+  {
+   "id": "unlock-close",
+   "title": "unlock: the CurrencyNotSettled check, the lock close and the reset of the synced currency",
+   "lines": [
+    "src/PoolManager.sol:112",
+    "src/PoolManager.sol:113",
+    "src/PoolManager.sol:361"
+   ],
+   "read": "Line 112 reverts with CurrencyNotSettled when NonzeroDeltaCount is not zero after the callback. Line 113 calls Lock.lock(). Line 361 calls CurrencyReserves.resetCurrency() after an ERC-20 settle.",
+   "pin": "Cycle 6 found no test that fails when line 112 is removed. Lines 113 and 361 are asserted only by tests in which two calls share a transaction, and the suite runs with forge test --isolate, so they are unpinned in the run that happens."
+  },
+  {
+   "id": "lock-guards",
+   "title": "The lock guards on settleFor and clear",
+   "lines": [
+    "src/PoolManager.sol:305",
+    "src/PoolManager.sol:310"
+   ],
+   "read": "settleFor(address) and clear(Currency,uint256) both carry onlyWhenUnlocked, which reverts with ManagerLocked when Lock.isUnlocked() is false (lines 96-99).",
+   "pin": "Cycle 6 found no test that fails when either modifier is removed."
+  },
+  {
+   "id": "toint128-caps",
+   "title": "Every toInt128 cap on an amount that crosses the manager",
+   "lines": [
+    "src/PoolManager.sol:294",
+    "src/PoolManager.sol:313",
+    "src/PoolManager.sol:326",
+    "src/PoolManager.sol:334",
+    "src/PoolManager.sol:364",
+    "src/libraries/SafeCast.sol:56-59"
+   ],
+   "read": "take, clear, mint, burn and _settle pass the amount through SafeCast.toInt128(uint256), which reverts with SafeCastOverflow when the amount is 2^127 or more. take and mint negate the result inside an unchecked block.",
+   "pin": "Cycle 6 found no test at manager level that fails when a cap is removed."
+  },
+  {
+   "id": "burn-and-claim-id",
+   "title": "burn through _burnFrom, and the truncation of the claim id in mint and burn",
+   "lines": [
+    "src/PoolManager.sol:335",
+    "src/ERC6909Claims.sol:13-22",
+    "src/PoolManager.sol:324",
+    "src/PoolManager.sol:333",
+    "src/types/Currency.sol:110-118"
+   ],
+   "read": "burn credits msg.sender and burns from `from` through _burnFrom, which spends allowance[from][msg.sender][id] unless the caller is `from`, an operator, or holds the maximum allowance. mint and burn derive the currency with fromId, which keeps the low 160 bits of the id, and use currency.toId() for the claim.",
+   "pin": "Cycle 6 found no test that fails when _burnFrom is replaced or the truncation removed."
+  },
+  {
+   "id": "settle-subtraction",
+   "title": "The subtraction when the token balance has fallen since sync",
+   "lines": [
+    "src/PoolManager.sol:360",
+    "src/PoolManager.sol:358-359",
+    "src/PoolManager.sol:285-286"
+   ],
+   "read": "sync stores balanceOfSelf() of a non-native currency with the currency. _settle reads the stored reserves and the current balance and computes paid = reservesNow - reservesBefore in checked arithmetic, so a fallen balance reverts.",
+   "pin": "Cycle 6 found no test that settles after the balance fell."
+  },
+  {
+   "id": "currency-transfer",
+   "title": "Native payout gas, empty return data counted as success, the 32-byte minimum, and no code-size check on a token transfer",
+   "lines": [
+    "src/types/Currency.sol:48",
+    "src/types/Currency.sol:64-74"
+   ],
+   "read": "A native payout is call(gas(), to, amount, 0, 0, 0, 0). A token payout calls transfer(to, amount) and counts as success when the call does not revert and either returns at least 32 bytes whose first word is 1, or returns nothing. No check that the currency address has code.",
+   "pin": "Cycle 6 found no test that fails when any of the four properties changes."
+  },
+  {
+   "id": "hook-return-length",
+   "title": "The length checks on hook return data",
+   "lines": [
+    "src/libraries/Hooks.sol:152",
+    "src/libraries/Hooks.sol:166"
+   ],
+   "read": "callHook reverts with InvalidHookResponse when the answer is shorter than 32 bytes or its selector differs from the call's. callHookWithReturnDelta requires exactly 64 bytes when it parses a delta.",
+   "pin": "Cycle 6 found no test that fails when either length check is removed."
+  },
+  {
+   "id": "fees-lock-and-native-exempt",
+   "title": "collectProtocolFees never consults the lock, and the native currency is exempt from the synced-currency revert",
+   "lines": [
+    "src/ProtocolFees.sol:44-57",
+    "src/ProtocolFees.sol:49"
+   ],
+   "read": "collectProtocolFees checks the caller is the protocol fee controller and never calls _isUnlocked(). Line 49 reverts with ProtocolFeeCurrencySynced only when the currency is not address(0) and equals the synced currency.",
+   "pin": "Cycle 6: no test requires a lock check here. The exemption of address(0) is required by test_collectProtocolFees_nativeToken_accumulateFees_gas, because an empty currency slot equals the native currency."
+  },
+  {
+   "id": "swap-zero-at-max-fee",
+   "title": "Pool.swap returns a zero delta for a zero amount at a 100 percent fee, where the test expects a revert",
+   "lines": [
+    "src/libraries/Pool.sol:311-320",
+    "test/libraries/Pool.t.sol:129-130"
+   ],
+   "read": "The source reverts with InvalidFeeForExactOut only when amountSpecified > 0 and the swap fee is at the maximum, and returns a zero delta at line 320 when amountSpecified is 0. The test expects the revert for amountSpecified >= 0.",
+   "pin": "Source and test disagree for amountSpecified == 0 at the maximum fee; the fuzz run does not reach that point."
+  },
+  {
+   "id": "price-limit-min-inclusive",
+   "title": "The price-limit comparison at the minimum sqrt price is inclusive in the source and exclusive in the test",
+   "lines": [
+    "src/libraries/Pool.sol:328",
+    "test/libraries/Pool.t.sol:143"
+   ],
+   "read": "The source reverts with PriceLimitOutOfBounds when sqrtPriceLimitX96 <= MIN_SQRT_PRICE. The test expects the revert for sqrtPriceLimitX96 < MIN_SQRT_PRICE.",
+   "pin": "Source and test disagree at sqrtPriceLimitX96 == MIN_SQRT_PRICE; the fuzz run does not reach that point."
+  }
+ ],
+ "cells": {}
+}
