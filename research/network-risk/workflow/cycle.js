@@ -151,7 +151,7 @@ The owner wants depth, not width. Earlier critics widened the review each cycle,
 5. Unsettled: findings left "plausible", and the single fact that would settle each, under "gaps".
 6. Stop conditions. Say for which networks nothing more can be learned without a transaction, a tool that is not installed, or information only the operator has, and write for each the one request to make of the deployer or the operator. Put these under "gaps" with the text starting "stop:".
 
-${plan.done ? `A critic file from an earlier, partial run of this cycle exists at ${DIR}/critic.json. Read it first. Keep every lead, gap and duplicate in it that is still open, remove what the files written since then have settled, and add what those files show. The result replaces the old file.
+${plan.done ? `An earlier run of this cycle stopped part way. If ${DIR}/critic.json exists, read it first. Keep every lead, gap and duplicate in it that is still open, remove what the files written since then have settled, and add what those files show. The result replaces the old file.
 
 ` : ''}Output: write ${DIR}/critic.json in the "critic" format from SCHEMA.md. Run \`python3 ${ROOT}/tools/validate.py critic ${DIR}/critic.json\` until it prints OK. Return the summary object; "findings" is the number of leads, "inScope" the number marked high, and the headline is the most important lead and the number of leads you propose to close.`,
   { label: 'critic', phase: 'Critic', schema: SUMMARY, ...MODEL })
