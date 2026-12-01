@@ -1,6 +1,8 @@
 """The review's reference page: every finding, every open hint and the glossary, built from state/.
 
-Three views in one page:
+Four views in one page:
+  Latest run            the newest cycle, merged or not: per unit its answers, findings, safe checks,
+                        what it cannot show and what the verifier found.
   Findings              every finding on record, those within an ordinary account's reach first.
   Hints and potential   what is not settled: plausible findings, findings of a cycle that is not merged
                         yet, every open lead and every parked lead.
@@ -20,8 +22,8 @@ Usage:
   glossary.py check
       Check the terms only. Exit status 1 on any problem.
 
-Publishing: the page fetches data/findings.json and data/potential.json next to it. Publish
-report/glossary.html with those two files mapped to report/glossary-data/.
+Publishing: the page fetches data/run.json, data/findings.json and data/potential.json next to it. Publish
+report/glossary.html with those three files mapped to report/glossary-data/.
 
 A cycle proposes terms by writing cycles/NNN/glossary.json: a JSON list of objects with "id", "group",
 "term", "def" and optionally "here", "aka" (list), "see" (list). A term with a new id is added and
@@ -34,7 +36,7 @@ import datetime, glob, html, json, os, re, sys
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = f"{R}/state/glossary.json"
-RESERVED = {"settings", "sidebar", "customize", "upgrade", "downloads", "networks", "top", "findings", "potential", "glossary"}
+RESERVED = {"settings", "sidebar", "customize", "upgrade", "downloads", "networks", "top", "findings", "potential", "glossary", "run"}
 BAD = re.compile(r"[—–]|\b(crucial|robust|landscape|pivotal|delve|testament|seamless|leverag\w+)\b", re.I)
 FIELDS = ("term", "group", "def", "here", "aka", "see", "date")
 SEV = ["critical", "high", "medium", "low", "info"]
@@ -73,7 +75,7 @@ def check(g):
     errs = []; groups = {x["id"] for x in g["groups"]}; seen = set()
     for t in g["terms"]:
         i = t.get("id", "")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", i) or i in RESERVED or i.startswith("comment-") or re.match(r"[flp]-\d", i):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", i) or i in RESERVED or i.startswith("comment-") or re.match(r"[flpn]-\d", i):
             errs.append(f"{i!r}: id must be lowercase letters, digits and hyphens, and not a reserved name")
         if i in seen: errs.append(f"{i}: id used twice")
         seen.add(i)
@@ -106,16 +108,35 @@ def export(fx):
             "extends", "difference", "mechanism", "impact", "preconditions", "mitigations", "coreRefs", "evidence")
     fs = [{k: f[k] for k in keep if f.get(k) not in (None, "", [])} for f in fx["F"]]
     fs.sort(key=lambda f: (f.get("actor") != "unprivileged", rank(f.get("severity"), SEV), f["id"]))
-    pot = []
-    nxt = fx["cycle"] + 1; d = f"{R}/cycles/{nxt:03d}"; n = 0
+    pot = []; run = []; newleads = []
+    dirs = sorted(d for d in glob.glob(f"{R}/cycles/[0-9]*") if glob.glob(d + "/*.research.json"))
+    d = dirs[-1] if dirs else ""; nxt = int(os.path.basename(d)) if d else 0; merged = nxt <= fx["cycle"]; n = 0
+    titles = {}
+    try:
+        plan = json.load(open(f"{d}/plan.json"))
+        for u in plan.get("units", []) + plan.get("code", []): titles[u["id"]] = u.get("title", u["id"])
+    except Exception: pass
     for path in sorted(glob.glob(f"{d}/*.research.json")):
         unit = os.path.basename(path)[:-len(".research.json")]
         try: r = json.load(open(path))
         except Exception: continue
-        vd = {}
+        vd = {}; v_all = None
         try:
-            for v in json.load(open(f"{d}/{unit}.verdicts.json")).get("verdicts", []): vd[v.get("findingIndex")] = v
+            v_all = json.load(open(f"{d}/{unit}.verdicts.json"))
+            for v in v_all.get("verdicts", []): vd[v.get("findingIndex")] = v
         except Exception: pass
+        u = {"id": unit, "title": titles.get(unit, unit), "theme": unit.startswith(("theme-", "core-code-")), "verified": v_all is not None,
+             "chainIds": sorted({c for p in r.get("profiles", []) for c in ([p["chainId"]] if "chainId" in p else [])}),
+             "findings": [], "answers": [{"lead": x.get("leadId", ""), "outcome": x.get("outcome", ""), "answer": x.get("answer", "")} for x in r.get("leadResults", [])],
+             "cleared": [{"chainIds": c.get("chainIds", []), "check": c.get("check", ""), "result": c.get("result", "")} for c in r.get("cleared", [])],
+             "cannotShow": (r.get("depth") or {}).get("cannotShow", "") if isinstance(r.get("depth"), dict) else ""}
+        if isinstance(u["cannotShow"], list): u["cannotShow"] = " ".join(map(str, u["cannotShow"]))
+        if v_all:
+            rp = v_all.get("replication") if isinstance(v_all.get("replication"), dict) else {}
+            sp = v_all.get("clearedSpotChecks", [])
+            u["verify"] = {"disagreements": rp.get("disagreements"), "faultPlanted": rp.get("faultPlanted", ""), "faultCaught": rp.get("faultCaught"),
+                           "regrades": rp.get("regrades", []) if isinstance(rp.get("regrades"), list) else [str(rp.get("regrades"))],
+                           "spotAgree": sum(1 for x in sp if x.get("agrees")), "spots": len(sp)}
         for i, f in enumerate(r.get("findings", [])):
             n += 1; v = vd.get(i, {})
             rec = {"kind": "pending", "id": f"P-{nxt}-{n}", "cycle": nxt, "unit": unit}
@@ -124,16 +145,29 @@ def export(fx):
             rec["status"] = v.get("verdict", "not yet verified")
             if v.get("severity"): rec["severity"] = v["severity"]
             if v.get("corrections"): rec["corrections"] = v["corrections"]
-            pot.append(rec)
+            u["findings"].append({"id": rec["id"], "title": rec.get("title", ""), "status": rec["status"], "severity": rec.get("severity", ""), "actor": rec.get("actor", "")})
+            if not merged: pot.append(rec)
+        before = len(newleads)
+        if not merged:
+            for src, who in ((r.get("leads", []), "researcher"), ((v_all or {}).get("leads", []), "verifier")):
+                for x in src:
+                    if not x.get("question"): continue
+                    newleads.append({"kind": "lead", "fresh": True, "id": f"N-{nxt}-{len(newleads) + 1}", "cycle": nxt, "chainIds": x.get("chainIds", []), "lens": x.get("lens"),
+                                     "priority": x.get("priority", "low"), "question": x["question"], "why": x.get("why", ""), "origin": who, "attempts": 0})
+        u["newLeads"] = len(newleads) - before
+        run.append(u)
+    try: critic = bool(json.load(open(f"{d}/critic.json")))
+    except Exception: critic = False
+    meta = {"cycle": nxt, "merged": merged, "critic": critic}
     pot.sort(key=lambda p: (p.get("actor") != "unprivileged", rank(p.get("severity"), SEV)))
-    ls = []
+    ls = list(newleads)
     for x in fx["leads"]:
         if x.get("status") not in ("open", "parked"): continue
         ls.append({"kind": "lead" if x["status"] == "open" else "parked", "id": x["id"], "cycle": x.get("cycle"), "chainIds": x.get("chainIds", []),
                    "lens": x.get("lens"), "priority": x.get("priority", "low"), "question": x.get("question", ""), "why": x.get("why", ""),
                    "origin": x.get("origin", ""), "attempts": len(x.get("attempts", []))})
     ls.sort(key=lambda x: (x["kind"] != "lead", rank(x["priority"], PRI), -int(re.sub(r"\D", "", x["id"]) or 0)))
-    return fs, pot + ls
+    return fs, pot + ls, run, meta
 
 
 def lines(items):
@@ -223,6 +257,8 @@ h2 { font: 600 1.3rem/1.2 var(--font-head); margin: 0; }
 .body { padding: 0 0 1rem; display: flex; flex-direction: column; gap: .7rem; max-width: 44rem; }
 .body h3 { font: 600 .72rem var(--font-text); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 .15rem; }
 .body p { margin: 0; overflow-wrap: anywhere; }
+.body .chk + .chk, .body p + p { margin-top: .5rem; }
+.body .res { color: var(--muted); }
 .body .refs { font: .82rem var(--font-mono); color: var(--muted); }
 dl { margin: 0; }
 .t { padding: .95rem 0; border-top: 1px solid var(--rule); scroll-margin-top: 12rem; }
@@ -250,11 +286,11 @@ footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--rule
 JS = r"""
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var VIEWS = ['findings', 'potential', 'glossary'], view = null, data = {}, built = {};
+  var VIEWS = ['run', 'findings', 'potential', 'glossary'], view = null, data = {}, built = {};
   var q = $('q'), count = $('count'), none = $('none');
   var sel = { reach: 'all', sev: 'all', net: 'all', kind: 'all', group: 'all' };
   var REACH = __REACH__, NET = __NET__;
-  var PLACEHOLDER = { findings: 'Search findings', potential: 'Search hints, leads and pending findings', glossary: 'Search terms and definitions' };
+  var PLACEHOLDER = { run: 'Search the latest run', findings: 'Search findings', potential: 'Search hints, leads and pending findings', glossary: 'Search terms and definitions' };
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function rich(parent, text) {
@@ -310,6 +346,7 @@ JS = r"""
     row.appendChild(el('span', 'id', x.id));
     row.appendChild(pill('p-' + x.priority, x.priority + ' priority'));
     if (x.kind === 'parked') row.appendChild(pill('', 'parked'));
+    if (x.fresh) row.appendChild(pill('st', 'new in cycle ' + x.cycle));
     row.appendChild(el('span', 'meta', nets(x.chainIds)));
     s.appendChild(row); s.appendChild(rich(el('div', 'q'), x.question)); d.appendChild(s);
     d.setAttribute('data-kind', x.kind === 'parked' ? 'parked' : x.priority); d.setAttribute('data-net', ' ' + (x.chainIds || []).join(' ') + ' ');
@@ -318,6 +355,7 @@ JS = r"""
       if (!d.open || d.querySelector('.body')) return;
       var b = el('div', 'body'); part(b, 'What it could lead to', x.why);
       var t = 'Raised in cycle ' + x.cycle + (x.origin ? ' by the ' + x.origin : '') + '.';
+      if (x.fresh) t += ' It gets its number when the cycle is merged.';
       if (x.attempts) t += ' Tried ' + x.attempts + (x.attempts === 1 ? ' time' : ' times') + ' without a final answer.';
       if (x.kind === 'parked') t += ' Parked: the answer needs something the review cannot reach.';
       b.appendChild(el('p', 'meta', t)); d.appendChild(b);
@@ -325,6 +363,39 @@ JS = r"""
     return d;
   }
 
+  function unitCard(u) {
+    var d = el('details', 'card'), s = el('summary'), row = el('div', 'row'), text = [u.title, nets(u.chainIds)];
+    d.id = 'u-' + u.id;
+    row.appendChild(el('span', 'id', u.theme ? 'theme' : 'networks'));
+    row.appendChild(pill(u.verified ? 'in' : 'st', u.verified ? 'verified' : 'not verified yet'));
+    if (u.verify && u.verify.disagreements) row.appendChild(pill('s-high', u.verify.disagreements + ' disagreements'));
+    s.appendChild(row); s.appendChild(el('div', 'title', u.title));
+    var bits = [u.findings.length + (u.findings.length === 1 ? ' finding' : ' findings'), u.cleared.length + ' checks came out safe'];
+    if (u.answers.length) bits.push(u.answers.length + (u.answers.length === 1 ? ' open question answered' : ' open questions answered'));
+    if (u.newLeads) bits.push(u.newLeads + ' new questions');
+    s.appendChild(el('div', 'meta', (u.theme ? '' : nets(u.chainIds) + ' · ') + bits.join(' · '))); d.appendChild(s);
+    var b = el('div', 'body');
+    function group(head) { var g = el('div'); g.appendChild(el('h3', null, head)); b.appendChild(g); return g; }
+    if (u.answers.length) { var ga = group('Answers to open questions'); u.answers.forEach(function (a) {
+      var p = el('p'); rich(p, a.lead + ' '); p.appendChild(pill(a.outcome === 'finding' ? 's-medium' : a.outcome === 'cleared' ? 'in' : '', a.outcome === 'cleared' ? 'settled, safe' : a.outcome)); rich(p, ' ' + a.answer);
+      ga.appendChild(p); text.push(a.lead, a.answer); }); }
+    if (u.findings.length) { var gf = group('Findings'); u.findings.forEach(function (f) {
+      var p = el('p'), a = el('a', null, f.id); a.href = '#' + f.id.toLowerCase(); p.appendChild(a);
+      p.appendChild(document.createTextNode(' ')); p.appendChild(pill('s-' + f.severity, f.severity)); p.appendChild(document.createTextNode(' '));
+      p.appendChild(pill(f.actor === 'unprivileged' ? 'in' : '', REACH[f.actor] || f.actor)); p.appendChild(document.createTextNode(' '));
+      if (f.status !== 'confirmed') { p.appendChild(pill('st', f.status)); p.appendChild(document.createTextNode(' ')); }
+      p.appendChild(document.createTextNode(f.title)); gf.appendChild(p); text.push(f.title); }); }
+    if (u.cleared.length) { var gc = group('Checks that came out safe'); u.cleared.forEach(function (c) {
+      var p = el('p', 'chk'), n = (c.chainIds || []).length;
+      p.appendChild(el('b', null, n > 7 ? n + ' networks. ' : nets(c.chainIds) + '. ')); rich(p, c.check);
+      var r = el('span', 'res'); rich(r, ' Result: ' + c.result); p.appendChild(r); gc.appendChild(p); text.push(c.check, c.result); }); }
+    if (u.cannotShow) { part(b, 'What this work cannot show', u.cannotShow); text.push(u.cannotShow); }
+    if (u.verify) { var v = u.verify, t = 'Repeated three results by its own route: ' + (v.disagreements ? v.disagreements + ' disagreements' : 'no disagreement') + '. Spot checks agree on ' + v.spotAgree + ' of ' + v.spots + '.';
+      if (v.faultPlanted) t += ' A fault planted by the verifier was ' + (v.faultCaught ? 'caught' : 'not caught') + " by the researcher's harness: " + v.faultPlanted;
+      part(b, 'Verifier', t); (v.regrades || []).forEach(function (g) { b.lastChild.appendChild(rich(el('p', 'res'), 'Regrade: ' + g)); }); text.push(t); }
+    d.appendChild(b); d.setAttribute('data-net', ' ' + (u.chainIds || []).join(' ') + ' '); d.setAttribute('data-s', text.join(' ').toLowerCase());
+    return d;
+  }
   function get(name) {
     if (!data[name]) data[name] = fetch('data/' + name + '.json').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
     return data[name];
@@ -332,6 +403,9 @@ JS = r"""
   function build(v) {
     if (built[v]) return built[v];
     if (v === 'glossary') return (built[v] = Promise.resolve());
+    if (v === 'run') return (built[v] = get('run').then(function (us) {
+      var box = $('r-list'); box.textContent = ''; us.forEach(function (u) { box.appendChild(unitCard(u)); });
+    }).catch(function () { built[v] = null; $('r-list').textContent = 'The run could not be loaded. Reload the page.'; }));
     if (v === 'findings') return (built[v] = get('findings').then(function (fs) {
       var box = $('f-list'); box.textContent = ''; fs.forEach(function (f) { box.appendChild(findingCard(f, true)); });
     }).catch(function () { built[v] = null; $('f-list').textContent = 'The findings could not be loaded. Reload the page.'; }));
@@ -348,7 +422,10 @@ JS = r"""
     var words = q.value.toLowerCase().split(/\s+/).filter(Boolean), panel = $('v-' + view), shown = 0, total = 0, noun;
     function match(e) { var s = e.getAttribute('data-s'); return words.every(function (w) { return s.indexOf(w) >= 0; }); }
     function net(e) { return sel.net === 'all' || e.getAttribute('data-net').indexOf(' ' + sel.net + ' ') >= 0; }
-    if (view === 'findings') {
+    if (view === 'run') {
+      noun = 'units';
+      [].forEach.call(panel.querySelectorAll('.card'), function (e) { var ok = match(e) && (sel.net === 'all' || e.getAttribute('data-net') === '  ' || net(e)); e.hidden = !ok; total++; if (ok) shown++; });
+    } else if (view === 'findings') {
       noun = 'findings';
       [].forEach.call(panel.querySelectorAll('.card'), function (e) {
         var ok = match(e) && net(e) && (sel.reach === 'all' || e.getAttribute('data-reach') === sel.reach) && (sel.sev === 'all' || e.getAttribute('data-sev') === sel.sev);
@@ -391,16 +468,17 @@ JS = r"""
     return build(v).then(apply);
   }
   function route() {
-    var h = location.hash.slice(1), v = 'findings', target = null;
+    var h = location.hash.slice(1), v = 'run', target = null;
     if (VIEWS.indexOf(h) >= 0) v = h;
     else if (/^f-\d+$/.test(h)) { v = 'findings'; target = h; }
-    else if (/^[lp]-[\d-]+$/.test(h)) { v = 'potential'; target = h; }
+    else if (/^[lpn]-[\d-]+$/.test(h)) { v = 'potential'; target = h; }
+    else if (/^u-/.test(h)) { v = 'run'; target = h; }
     else if (h && $(h) && $(h).classList.contains('t')) { v = 'glossary'; target = h; }
     if (target || v !== view) reset();
     show(v).then(function () {
       var e = target && $(target); if (!e) return;
       [].forEach.call(document.querySelectorAll('.hit'), function (x) { x.classList.remove('hit'); });
-      if (e.tagName === 'DETAILS') { e.open = true; e.classList.add('hit'); }
+      if (e.tagName === 'DETAILS') { e.open = true; e.dispatchEvent(new Event('toggle')); e.classList.add('hit'); }
       e.scrollIntoView();
     });
   }
@@ -425,7 +503,7 @@ def chips(key, items, views):
     return o + ["</div>"]
 
 
-def render(g, fx, fs, pot, today):
+def render(g, fx, fs, pot, run, meta, today):
     latest = max([0] + [max(t.get("added", 0), t.get("updated", 0)) for t in g["terms"]])
     is_new = lambda t: latest > 0 and max(t.get("added", 0), t.get("updated", 0)) == latest
     n_new = sum(1 for t in g["terms"] if is_new(t))
@@ -447,24 +525,40 @@ def render(g, fx, fs, pot, today):
          f'<li><b>{fx["cleared"]:,}</b><span>checks that came out safe</span></li>',
          f'<li><b>{fx["open"]}</b><span>open leads</span></li>', "</ul>",
          '<div class="bar">', '<nav class="tabs" aria-label="Views">',
+         f'<a class="tab" id="tab-run" href="#run">Cycle {meta["cycle"]}<span>{"merged" if meta["merged"] else "latest run"}</span></a>',
          f'<a class="tab" id="tab-findings" href="#findings">Findings<span>{len(fs)}</span></a>',
          f'<a class="tab" id="tab-potential" href="#potential">Hints and potential<span>{len(pot) + unsettled - len(pend)}</span></a>',
          f'<a class="tab" id="tab-glossary" href="#glossary">Glossary<span>{len(g["terms"])}</span></a>', "</nav>",
-         '<input id="q" type="search" placeholder="Search findings" aria-label="Search this view" autocomplete="off">',
+         '<input id="q" type="search" placeholder="Search the latest run" aria-label="Search this view" autocomplete="off">',
          '<div class="filters">']
     o += chips("reach", [("all", "All"), ("in", f"Ordinary account ({fx['inScope']})"), ("out", f"Needs a privileged party ({len(fs) - fx['inScope']})")], "findings")
     o += chips("sev", [("all", "Any severity")] + [(s, f"{s.capitalize()} ({cnt(fs, severity=s)})") for s in SEV if cnt(fs, severity=s)], "findings")
     o += chips("kind", [("all", "All"), ("unsettled", f"Not settled ({unsettled})")] + [(p, f"{p.capitalize()} priority ({cnt(leads, priority=p)})") for p in PRI if cnt(leads, priority=p)]
                + ([("parked", f"Parked ({len(parked)})")] if parked else []), "potential")
     o += chips("group", [("all", "All")] + ([("new", f"New in cycle {latest} ({n_new})")] if n_new else []) + [(gr["id"], gr["title"]) for gr in g["groups"]] + [("networks", "The 21 networks")], "glossary")
-    o += ['<select id="net" aria-label="Network" data-for="findings potential"><option value="all">All networks</option>']
+    o += ['<select id="net" aria-label="Network" data-for="run findings potential"><option value="all">All networks</option>']
     o += [f'<option value="{c}">{esc(name.get(c, c))}</option>' for c in used]
     o += ["</select>", "</div>", '<p class="count" id="count"></p>', "</div>"]
 
     # findings
     in_scope = [f for f in fs if f.get("actor") == "unprivileged"]
     worst = next((s for s in SEV if cnt(in_scope, severity=s)), None)
-    o += ['<main id="v-findings">', '<div class="state">',
+    # latest run
+    nv = sum(1 for u in run if u["verified"]); rf = sum(len(u["findings"]) for u in run); rin = sum(1 for u in run for f in u["findings"] if f["actor"] == "unprivileged")
+    rc = sum(len(u["cleared"]) for u in run); ra = sum(len(u["answers"]) for u in run)
+    if meta["merged"]: st = f"Cycle {meta['cycle']} is merged. Its findings have their numbers in the Findings view."
+    else:
+        st = f"Cycle {meta['cycle']} is not merged yet: {len(run)} units researched, {nv} verified" + (f", {len(run) - nv} not verified yet" if nv < len(run) else "") + (", critic done." if meta["critic"] else ", and the critic has not run.")
+        st += " Unverified results can still change."
+    o += ['<main id="v-run">', '<div class="state">', f"<p>{esc(st)}</p>",
+          f"<p>{rf} new findings, {rin} of them within an ordinary account's reach, none above low severity. {rc} checks came out safe and {ra} open questions were answered.</p>" if run and not any(f["severity"] in ("critical", "high", "medium") for u in run for f in u["findings"])
+          else f"<p>{rf} new findings, {rin} of them within an ordinary account's reach. {rc} checks came out safe and {ra} open questions were answered.</p>", "</div>",
+          '<div class="scroll"><table class="sum">', "<tr><th>Unit</th><th>Verified</th><th>Findings</th><th>Safe checks</th><th>Answers</th></tr>"]
+    for u in run:
+        o.append(f'<tr><td style="white-space:normal;min-width:14rem"><a href="#u-{esc(u["id"])}">{esc(u["title"])}</a></td><td>{"yes" if u["verified"] else "not yet"}</td><td>{len(u["findings"]) or "·"}</td><td>{len(u["cleared"])}</td><td>{len(u["answers"]) or "·"}</td></tr>')
+    o += ["</table></div>", f'<div class="list" id="r-list"><p class="none">Loading {len(run)} units.</p></div>', "</main>"]
+
+    o += ['<main id="v-findings" hidden>', '<div class="state">',
           f"<p><b>Planted weakness:</b> {esc(planted.rstrip('.').lower() or 'not identified yet')}. " +
           (f"The most serious finding within an ordinary account's reach is rated {worst}." if worst else "No finding is within an ordinary account's reach.") + "</p>",
           "<p>Findings an ordinary account can act on come first, then those that need an operator, a token issuer, a pool creator or governance. Open a card for the mechanism, the impact and what can be done.</p>", "</div>",
@@ -478,7 +572,7 @@ def render(g, fx, fs, pot, today):
           f"<p>{unsettled} findings wait for a verdict or a merge, {len(leads)} questions are open and {len(parked)} are parked.</p>",
           "<p>None of these is a confirmed loss path. Each is a place where one could still be, with the question that would settle it.</p>", "</div>",
           "<section>", "<h2>Not settled</h2>",
-          f'<p class="blurb">Findings a verifier rated plausible, and findings of cycle {fx["cycle"] + 1} that are not merged yet. Their wording and severity can still change.</p>',
+          f'<p class="blurb">Findings a verifier rated plausible, and findings of a cycle that is not merged yet. Their wording and severity can still change.</p>',
           '<div class="list" id="p-unsettled"><p class="none">Loading.</p></div>', "</section>",
           "<section>", "<h2>Open questions</h2>",
           '<p class="blurb">Every lead that is open or parked, highest priority first. Open one to see what an answer could lead to.</p>',
@@ -538,11 +632,12 @@ def build():
         print("glossary: not built\n  " + "\n  ".join(errs)); return 1
     if n: save(g)
     fx = facts(); today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    fs, pot = export(fx)
+    fs, pot, run, meta = export(fx)
     os.makedirs(f"{R}/report/glossary-data", exist_ok=True)
     open(f"{R}/report/glossary-data/findings.json", "w").write(lines(fs))
     open(f"{R}/report/glossary-data/potential.json", "w").write(lines(pot))
-    open(f"{R}/report/glossary.html", "w").write(render(g, fx, fs, pot, today))
+    open(f"{R}/report/glossary.html", "w").write(render(g, fx, fs, pot, run, meta, today))
+    open(f"{R}/report/glossary-data/run.json", "w").write(lines(run))
     open(f"{R}/GLOSSARY.md", "w").write(markdown(g, fx))
     kinds = {k: sum(1 for p in pot if p["kind"] == k) for k in ("pending", "lead", "parked")}
     print(f"glossary: {len(g['terms'])} terms ({n} added or changed from cycle files), {len(fs)} findings, {kinds['pending']} pending, {kinds['lead']} open leads, {kinds['parked']} parked; report/glossary.html, report/glossary-data/ and GLOSSARY.md written")
