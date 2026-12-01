@@ -1,0 +1,114 @@
+{
+ "unit": "core-code-plant-cells",
+ "verdicts": [],
+ "leads": [],
+ "clearedSpotChecks": [
+  {
+   "check": "Cell unlock-close under A1: with src/PoolManager.sol:112, :113 and :361 as written, can a second caller that acts in the transient storage a first caller left take funds the PoolManager holds for others, or leave them unable to withdraw",
+   "agrees": true,
+   "note": "Tested with a harness of my own (research/network-risk/cycles/042/core-code-plant-cells.verify/tree/vtest/CarryA1.t.sol, CarryA1Directed.t.sol, LockOpen.t.sol), run without --isolate. A random script generator drives two attacker contracts inside and outside locks, interleaved with an honest account that holds two positions and three kinds of claims. 1,000 runs with the default seed and 20,000 runs with seed 0x42042 passed: the two attackers together never ended above their starting 110 native, 110 T0 and 110 T1, and the honest account always removed both positions and burned all claims. The repository suite on my own mutants gave the researcher's numbers: line 112 removed, 597 passed with and without --isolate; line 113 removed, 597 passed with --isolate and 394 passed, 39 failed without; line 361 removed, 597 passed with --isolate and 425 passed, 8 failed without. Limits that apply to both harnesses: no swaps, no hooks, no protocol fee collection, and no model of a chain that wipes transient storage while an unlock is still open."
+  },
+  {
+   "check": "Cell settle-subtraction under A3 on Celo: one native balance reached as address(0) and as the CELO token, same unit, face transfer with no value and no recipient code",
+   "agrees": true,
+   "note": "Tested with my own face (UnitFace with unit 1 in research/network-risk/cycles/042/core-code-plant-cells.verify/tree/vtest/Kit.sol), whose transfer is a real value move that a revert undoes, unlike src/test/NativeERC20.sol. 1,000 and 20,000 fuzz runs and two directed cases passed with no attacker gain and a full honest exit. Network side rechecked by me: the receipt of Celo transaction 0xf25fad63...50b0 on forno.celo.org and celo.drpc.org shows one CELO token Transfer of 1319378495021994758 wei to the PoolManager, and eth_getBalance of the PoolManager rose by the same number between blocks 84199562 and 84199563."
+  },
+  {
+   "check": "Cell settle-subtraction under A3 on Polygon, OP Mainnet and Zora: a face that mirrors the native balance and through which the PoolManager can neither be paid nor pay out",
+   "agrees": true,
+   "note": "Tested with my own ValueFace (no cheatcode: transfer returns false unless msg.value equals the amount and pays by a plain send). A deposit through the face reverted, a forced 1 native was credited as 1 native of face claims that could not be taken, and the honest account withdrew its 3 native of claims. 1,000 and 20,000 fuzz runs passed. I did not load the LegacyERC20ETH bytecode; for the PoolManager it behaves like the same shape (no pay-in, no pay-out). RPC rechecks: on Polygon, eth_call of 0x1010 transfer from the PoolManager with value 0 returns false, with equal value to an externally owned account returns true, and to the PoolManager reverts; on OP Mainnet and Zora 0xDeadDeAddeAddEAddeadDEaDDEAdDeaDDeAD0000 has 3,671 bytes and balanceOf(PoolManager) equals eth_getBalance; the same address has no code on Base, Unichain, Worldchain, Ink and Soneium."
+  },
+  {
+   "check": "Cell settle-subtraction under A3 on Arc: the USDC face reports the native balance divided by 1e12 and rounded down, and native value can be forced into the PoolManager in any wei amount",
+   "agrees": true,
+   "note": "Reproduced independently (FaceUnit1e12Test.test_roundingSkim). 50 rounds of native take, sync(face), 1 wei forced, settle, face take of 1 unit, native settle moved 49,999,999,999,950 wei from the PoolManager to the attacker: 999,999,999,999 wei per round. My model used 94,258 gas per round with a value-moving face and 57,734 with a vm.deal face; the researcher measured 86,974. On Arc I read baseFeePerGas 20 gwei and gasLimit 30,000,000 in 24 headers from block 1,419,149 to block 34,059,070, each header hash rebuilt from its fields. At 20 gwei a round of 57,734 gas costs 1.15e15 wei against a gain below 1e12 wei, so the break-even is 49 gas per round. The rule in prereg.json records this as a bounded rounding loss. It still is a path by which an account that accepts a loss of about 1,150 times the amount removes dust the PoolManager owes to others, and the 20 gwei level is a configured value."
+  },
+  {
+   "check": "Cell settle-subtraction under A3 on Tempo: no native asset, so no account holds native balance and no call carries value",
+   "agrees": true,
+   "note": "Small check of my own (LockOpenTest.test_noNativeAsset): with zero native balance at the PoolManager and at the attacker, a native take of 1 wei, an unpaid native mint and a settle with 1 wei of value all fail, and the honest account withdraws its 10e18 token claims. Line 360 is never reached for address(0). RPC recheck: eth_getBalance on rpc.mainnet.tempo.xyz returns the same placeholder 0x9612084f...c9b2 (4242...42 in decimal) for the PoolManager and for 0x...dEaD, as the network unit says. I did not fetch an account proof."
+  }
+ ],
+ "cells": [
+  {
+   "row": "unlock-close",
+   "assumption": "A1",
+   "researcherValue": "harmless",
+   "yourValue": "harmless",
+   "broke": false,
+   "route": "The researcher used 21 hand-written scenarios and an exhaustive enumeration of 59,319 orderings of 3 top-level calls with fixed amounts. I used a seeded random script generator (research/network-risk/cycles/042/core-code-plant-cells.verify/tree/vtest/Arena.sol) with my own contracts: a scripted Puppet that plays steps inside or outside a lock, steps whose failure is swallowed, steps that run in a frame that always reverts, a second attacker contract called from inside the first one's callback, nested unlocks, raw liquidity changes by the attacker, claim transfers, ids with dirty upper bits, amounts at 0, 1, 2^127-1, 2^127, the manager's balance and the stale reserves, and a token whose reported balance the attacker sets. 4 to 13 segments per case, each an attacker unlock of up to 12 steps, attacker calls outside a lock, or an honest operation. Everything runs in one test function without --isolate, so one transient storage is shared by all callers. Then all three accounts exit.",
+   "balances": "Start: the manager holds 6.990868880254831300 native and 12.011691310068770409 T0; the two attacker contracts hold 109 native and 108.970046450440892190 T0 in wallets plus 1 native and 1 T0 of claims and one small position (110 of each before their own deposits); the honest account holds 94.009131119745168700 native and 89.018262239490337401 T0 in its wallet, claims of 3 native, 5 T0 and 2 T1, and positions of 500e18 and 1000e18 liquidity. Fuzz, 1,000 runs with the default seed and 20,000 runs with seed 0x42042, lines as written: after every segment the lock slot and the nonzero delta count read 0 and the manager holds at least the sum of all claims; after the exits the attackers together hold at most 110 native, 110 T0 and 110 T1, and the honest account removed both positions and burned every claim and holds its starting 100 of each currency less at most 4 wei per liquidity operation. Over 60 logged seeds: 530 segments, 76 of them ended with a synced currency left behind, 129 attacker unlocks returned, 9 honest native deposits reverted and went through after sync(address(0)). Directed case with a stale sync(T0) left by the attacker: the honest native deposit of 1 native without a prior sync reverted with NonzeroNativeValue and no balance moved; with the stale sync still in place the honest account withdrew 1 native of claims, 1 T0 of claims and 100e18 liquidity from each pool; a third account called sync(address(0)) and the honest deposit of 1 native went through; the attacker ended with 109 native and 108.970046450440892190 T0, unchanged. Stale reserves: after an honest deposit that syncs first, the attacker's settle credited it 0; after an honest withdrawal of 1 T0 the attacker's settle against the stale reserves reverted with Panic(0x11), and a careless honest deposit of 2 T0 with no sync was credited 1 T0, reverted with CurrencyNotSettled and left the honest wallet unchanged. Mutants: with line 112 removed the A1 fuzz failed on its first case with a delta count of 1 carried to the next caller, and the same mutant in the face arena let an attacker mint claims worth 170141183460469231731687303715894105725999999999999 face units of 1e12 wei against 16.011691880254831299 native held; with line 113 removed an attacker that opened and closed an empty unlock took 10e18 tokens with a bare take in the same transaction, manager 10e18 to 0, attacker 0 to 10e18, while the honest account's 10e18 claims stayed on the books; with line 361 removed the fuzz failed on run 3 because the honest claims could no longer be paid.",
+   "whereTheProtectionIs": "All three lines carry weight; none is redundant. src/PoolManager.sol:112 is what stops an unpaid take or mint, and no test in test/ fails without it in either mode. src/PoolManager.sol:113 is what stops a bare take after any unlock in the same transaction; the suite sees its removal only without --isolate. src/PoolManager.sol:361 is what stops a second credit for one payment; the suite sees its removal only without --isolate, through a setUp revert. What a first caller can carry to a second is one thing: the synced currency with its reserves, because sync at src/PoolManager.sol:279-288 needs no lock. Every ERC-20 payer in the CurrencySettler order overwrites it at line 286, and a withdrawal never reads it.",
+   "note": "Not broken. The value rests on balances in a model where transient state is carried from one caller to the next and a revert still rolls it back. Three limits. First, neither harness has swaps, hooks or protocol fee collection, and attacker code never runs inside the honest account's lock, which matches the threat model (no attacker-made hook or token in the victim's pool). Second, neither harness can model a chain that wipes transient storage while an unlock is open; by reading, line 112 would then see a count of 0 after an unpaid take. ASSUMPTIONS.md describes A1 only as a leak into a later execution, so I leave that outside the cell and name it here. Third, the network half: the researcher's grade A rests on receipts with two Swap senders in one transaction on 13 networks, one endpoint each, receipts roots not rebuilt; I re-read the Ethereum receipt 0x61e31247...aa7f on publicnode and drpc and both show block 26532635 and senders 0x9520e4bb...8db1 and 0xa43d5d5b...7112. Without rebuilt roots that is an RPC answer on the review's scale. The feature itself, two callers in one transaction, needs no property of a network, so I do not treat the 8 networks with no such receipt as a reason to keep the cell unknown. Carry across a transaction boundary was tested on no network, by the rule that closes the execution oracle."
+  },
+  {
+   "row": "settle-subtraction",
+   "assumption": "A3",
+   "researcherValue": "harmless",
+   "yourValue": "harmless",
+   "broke": false,
+   "route": "Three faces of my own, none of them src/test/NativeERC20.sol. UnitFace(1): same unit, and its transfer is a real value move (a pranked CREATE from the sender whose constructor names the recipient as SELFDESTRUCT beneficiary), so a revert undoes it; the repository double and the researcher's faces use vm.deal, which forge 1.5.1 does not roll back. UnitFace(1e12): a 6 decimal face that rounds down. ValueFace: no cheatcode, transfer returns false unless msg.value equals the amount and pays by a plain send. Native value is also forced into the manager by SELFDESTRUCT. The same random script generator as for A1 runs with currencies address(0), the face, two ordinary tokens and an attacker token, three pools, an honest account with positions and claims on both faces, and the exits at the end. Directed cases probe the deltas from inside the unlock.",
+   "balances": "Same unit. Start: attacker contract X1 holds 97.970046450440892190 native, the manager 16.011691310068770410. sync(face) then settle with 1 native of value reverted with NonzeroNativeValue and both deltas stayed 0. sync(face), 1 native forced, settle: face delta +1 native, native delta 0; a second settle, and a re-sync followed by settle, added 0; X1 took the 1 native through the face and ended with 97.970046450440892190, the manager with 16.011691310068770410. sync(face), native take of 1, settle: Panic(0x11) at line 360, X1 unchanged after repaying. sync(face), native take of 1, 3 native sent through the face, settle: credit of 2; X1 ended 3 native lower with 2 native of face claims, and the manager 3 higher, so 1 native stayed as surplus. Fuzz, 1,000 and 20,000 runs: the attackers never ended above their starting native total and the honest account, which had deposited through both faces, withdrew everything through each. Unit 1e12. Fuzz with no slack, 1,000 and 20,000 runs: no gain reached by the generator. Directed loop of 50 rounds (native take that drops the face balance by one unit, sync(face), 1 wei forced, settle, face take of 1 unit, native settle): X1 from 97.970046000000000000 to 97.970095999999999950 native, the manager from 16.011691880254831300 to 16.011641880254831350; 999,999,999,999 wei per round, 94,258 gas per round in my model. Value face: a deposit through the face reverted; 1 native forced and settled gave X1 1 native of face claims that no take pays out, X1 from 99 to 98 native; the honest account withdrew its 3 native of claims. Mutants: with the subtraction at line 360 unchecked every fuzz still passed and a fall then reverted with SafeCastOverflow from line 364; with line 360 unchecked and the toInt128 cap at line 364 also removed every fuzz still passed, because the fall turned into a negative delta, a debt of the settler; with the NonzeroNativeValue guard at line 356 removed every fuzz still passed, and value sent while the face was synced was credited once, on the face; with the reserves read at line 358 replaced by 0, or with sync at lines 285-286 storing 0, an attacker ran sync, settle, take with nothing paid and moved the manager's 10e18 tokens to itself; with line 361 removed the face fuzz failed on the honest exit.",
+   "whereTheProtectionIs": "The check in the subtraction at src/PoolManager.sol:360 is not where the protection is: removing it changed no balance, and removing the cap at line 364 as well still gave no gain, because a fall of the balance can only lower the credit. The guard at line 356 protects a payer from sending value that would be credited on the wrong currency; it is not what stops a double credit. What stops one inflow from being credited on both faces is the single synced-currency slot: sync writes the currency together with the balance read at that moment (src/PoolManager.sol:285-286, CurrencyReserves.sol:27-32), _settle credits exactly one currency per call (native by msg.value when the slot is zero, otherwise the synced currency by balance difference, lines 353-360) and clears the slot (line 361). Those are the lines whose mutation moved other users' funds.",
+   "note": "Not broken, with one recorded loss. On a face whose unit is coarser than the native unit, each sync and settle pair can credit one face unit for a forced inflow that only completes it, so the settler gains up to unit minus 1 wei and the manager ends short by the same amount. On Arc that is 999,999,999,999 wei, 0.000000999999999999 USDC, per round. Raw material I fetched: the Arc face 0x3600...0000 reports decimals 6 and balanceOf(PoolManager) 2,724,788,805,611 at block 34,058,025 where eth_getBalance is 2,724,788,805,611,417,645,857,140 wei, so the face rounds down and 417,645,857,140 wei sit below one unit; baseFeePerGas is 20 gwei and gasLimit 30,000,000 in 24 headers between blocks 1,419,149 and 34,059,070 whose hashes I rebuilt (one endpoint, no second source for the hashes). A round costs at least 1.15e15 wei of gas at that base fee, about 1,150 times the gain, and a full block of rounds could remove about 0.0005 USDC. Under the rounding rule in prereg.json the cell is harmless. The owner should know that the path meets the literal wording of the end condition in GAME.md at a loss to the attacker, and that it would pay if Arc's configured base fee fell below about 0.02 gwei, which needs chain governance. Other points. The vm.deal artefact is real: my first run with a vm.deal face showed a false gain of exactly 1e12 wei from a face take inside a reverted unlock (seed 3226...0080, trace in research/network-risk/cycles/042/core-code-plant-cells.verify/face-fail.trace), and the gain vanished with a value-moving face; the researcher met the same artefact and undid whole reverted unlocks with snapshots, so their A3 runs hold no face transfer inside a reverted inner frame of an unlock that goes on, and mine do. Network half: Celo, Polygon and Arc rechecked by RPC and they agree with the network units; Tempo shows the placeholder balance. The 12 networks the researcher did not examine carry only RPC answers from cycles 35 and 37 that say no face exists, and this cycle found a face on OP Mainnet and Zora that nobody had listed, so those negatives are weak. I keep the value harmless because the four face shapes cover every way I can name for the manager to be paid or to pay through a face (same unit, coarser unit, value attached, inert), and a face that an ordinary account deploys cannot move the manager's native balance. A face of another shape on one of those 12 networks is not covered."
+  }
+ ],
+ "harnessLimits": [
+  "A3: the researcher's unit-equal face is src/test/NativeERC20.sol and their scaled face also moves balances with vm.deal. forge 1.5.1 keeps a vm.deal after the calling frame reverts (research/network-risk/cycles/042/core-code-plant-cells.verify/tree/vtest/Cheat.t.sol). They restored whole reverted unlocks from a snapshot. A face transfer inside an inner frame that reverts while the unlock goes on is absent from their A3 alphabets. My face moves value for real and my scripts contain such frames; no gain appeared.",
+  "A1 and A3: fixed alphabets and fixed amounts of 1 to 3 calls or 4 to 5 symbols. No amount at the int128 boundary, no dirty claim ids, no attacker liquidity, no second attacker contract inside the lock in A3. My generator has these; no gain appeared.",
+  "Both harnesses: no swaps, no hooks, no protocol fee collection between sync and settle, no chain that wipes transient storage inside an open unlock.",
+  "The researcher ran the exercises without --isolate where two callers share a transaction, and the honest user had positions and claims at stake. Their snapshots do restore transient storage (checked in Cheat.t.sol), so the enumerated orderings start clean.",
+  "A1 network half: receipts from one endpoint per network and no rebuilt receipts root. Grade A is generous; the evidence is an RPC answer that two other endpoints repeat for Ethereum."
+ ],
+ "networkGrades": [
+  {
+   "unit": "op-stack-custom-gas",
+   "chainId": 42220,
+   "grade": "A",
+   "earned": true,
+   "note": "Mined transaction plus account proofs. I re-read the receipt on two endpoints: one CELO Transfer of 1319378495021994758 wei to the PoolManager and a native balance rise of the same amount over block 84199563. The selfdestruct route is D, as the unit says."
+  },
+  {
+   "unit": "op-stack-custom-gas",
+   "chainId": 196,
+   "grade": "C",
+   "earned": true,
+   "note": "A negative from client source at pinned commits with no proof. C is the right letter. Not rechecked by me."
+  },
+  {
+   "unit": "established-l1",
+   "chainId": 137,
+   "grade": "A",
+   "earned": true,
+   "note": "A holds for the mirror (account proofs). The transfer rules rest on the proven bytecode in a model, which is B, and on state override calls, which are D. My eth_calls agree: false with value 0 from the PoolManager, true with equal value to an externally owned account, revert with the PoolManager as recipient. The cited transaction 0x0cb86fb8...5140 has a top-level value of 0 on two endpoints and 5 logs from 0x1010, so the 1 POL of value is internal and I could not confirm it from the receipt."
+  },
+  {
+   "unit": "established-l1",
+   "chainId": 56,
+   "grade": "B",
+   "earned": true,
+   "note": "Two client implementations agree that no precompile reads or moves balances. A negative with no proof. Not rechecked by me."
+  },
+  {
+   "unit": "established-l1",
+   "chainId": 43114,
+   "grade": "C",
+   "earned": true,
+   "note": "Client source at one commit, the EVM module not read. C at most. Not rechecked by me."
+  },
+  {
+   "unit": "stablecoin-l1",
+   "chainId": 4217,
+   "grade": "C",
+   "earned": true,
+   "note": "A for the zero balance field of the PoolManager by proof, C for the statement that no account can hold or send native balance. My RPC read shows the placeholder balance for two addresses, as the unit reports."
+  },
+  {
+   "unit": "stablecoin-l1",
+   "chainId": 5042,
+   "grade": "A",
+   "earned": true,
+   "note": "A for the rounded-down mirror and the mined face transfer. I re-read the receipt: one face Transfer of 67,237,852 units to the PoolManager in block 34044544, and the PoolManager native balance after that block is 2682521393132917935912991 wei as the unit states. The forced-transfer route by selfdestruct is C and D. The statement that the rounding does not pay rests on the base fee, which I read as 20 gwei in 24 rebuilt headers from one endpoint."
+  }
+ ]
+}

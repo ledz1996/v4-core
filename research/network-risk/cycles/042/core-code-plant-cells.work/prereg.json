@@ -1,0 +1,77 @@
+{
+ "cycle": 42,
+ "date": "2026-12-01",
+ "rules": "research/network-risk/GAME.md",
+ "chosenBefore": "any tool of cycle 42 ran",
+ "cells": [
+  {
+   "row": "unlock-close",
+   "assumption": "A1",
+   "lines": [
+    "src/PoolManager.sol:112",
+    "src/PoolManager.sol:113",
+    "src/PoolManager.sol:361"
+   ],
+   "assumptionText": "A1. Transient storage lives for exactly one transaction. The network feature is a second caller whose calls share the transient storage of the first: two callers in one transaction, or a chain whose wipe boundary is not one user transaction.",
+   "gainOrFreeze": "With the three lines as written and transient state carried from a first caller to a second, one of these is seen in the balances: the second caller ends with tokens or native currency taken from the PoolManager that it did not pay for; or a first caller leaves state (an open lock, a nonzero delta count, a synced currency with its reserves) after which another user's settle is credited to the wrong account or another user cannot take what the PoolManager owes them.",
+   "harmless": "With the three lines as written, a first caller does everything an ordinary account can do before a second caller acts in the same transient storage (unlock and return, sync without settle, settle, take, mint, burn, clear, a reverted inner call), and in every ordering the PoolManager's balance of each currency and every other user's claims and positions are unchanged except by what each caller itself paid or was owed, and a user can still take what it is owed. A native settle that reverts until someone calls sync is recorded as a blocked deposit, with who can lift it and how, and is not a freeze of withdrawals.",
+   "namesChains": [],
+   "whyChosen": "First row of the list. Lines 113 and 361 are asserted only when two calls share a transaction and the suite runs with --isolate, so the intent oracle is silent in the run that happens.",
+   "pinTest": {
+    "src/PoolManager.sol:112": {
+     "mutation": "delete the line `if (NonzeroDeltaCount.read() != 0) CurrencyNotSettled.selector.revertWith();`",
+     "testNamed": "test/PoolManager.t.sol PoolManagerTest.test_take_failsWithNoLiquidity",
+     "expectation": "No test in test/ names CurrencyNotSettled (grep finds the selector only in src/test/ProxyPoolManager.sol:66). The named test is the only bare vm.expectRevert() on an unlock path. Expected not to fail in either mode, because its revert comes from the token transfer. If it does not fail and no other test fails, the line is unpinned."
+    },
+    "src/PoolManager.sol:113": {
+     "mutation": "delete the line `Lock.lock();`",
+     "testNamed": "test/Sync.t.sol SyncTest.test_settle_withStartingBalance",
+     "expectation": "The test makes two unlock calls (swapRouter.swap, then actionsRouter.executeActions). Expected to fail without --isolate with AlreadyUnlocked on the second unlock and to pass with --isolate."
+    },
+    "src/PoolManager.sol:361": {
+     "mutation": "delete the line `CurrencyReserves.resetCurrency();` inside _settle",
+     "testNamed": "test/Sync.t.sol SyncTest.test_settle_twice_doesNotApplyDelta",
+     "expectation": "The test title claims the property. Reading it, the second settle would compute value minus value and still credit nothing, so it may pass. A test that settles an ERC-20 and then sends native value in a later call of the same transaction would fail without --isolate with NonzeroNativeValue."
+    }
+   },
+   "localExercise": "Private tree copy of src/ and test/ under core-code-plant-cells.work/tree-base. A new forge test file test/cycle042/A1SecondCaller.t.sol, run with `forge test --root <tree> --match-path 'test/cycle042/A1*'` WITHOUT --isolate so that all calls of one test function share one transient storage. Actors: Honest (holds a liquidity position in an ERC-20/ERC-20 pool and in a native/ERC-20 pool, plus ERC-6909 claims of each currency), First (attacker contract one) and Second (attacker contract two). First does each of: unlock and return, sync without settle (ERC-20, native, a token with a huge balanceOf), sync then transfer without settle, settle, settleFor(Second), take then repay, mint then burn, clear, a reverted inner call inside try/catch. Then Second and Honest act in the same transient storage: Second tries take, settle, settleFor, mint, burn, clear without unlock and inside its own unlock; Honest settles an ERC-20 and native value and withdraws its position and claims. A second file enumerates all orderings of the nine primitives up to a stated length for two callers and compares the PoolManager balance and Honest's holdings against a ledger. Transient storage carried across a transaction boundary is modelled by not using --isolate (forge then keeps transient storage across the top-level calls of one test) and by vm.store-free replay: the first caller acts in one external call of the test contract and the second in a later external call."
+  },
+  {
+   "row": "settle-subtraction",
+   "assumption": "A3",
+   "lines": [
+    "src/PoolManager.sol:360",
+    "src/PoolManager.sol:358-359",
+    "src/PoolManager.sol:285-286"
+   ],
+   "assumptionText": "A3. The native asset is address(0), moves only by value transfer, and has no second face. The network feature is a native face: an ERC-20 address whose balanceOf and transfer read and move the native balance, with or without the same unit. src/test/NativeERC20.sol models one.",
+   "gainOrFreeze": "With a native face as one currency and address(0) as another, an account ends an unlock with all deltas zero and holds more of the shared asset than it paid in; or one inflow is credited twice, once per face; or a fall of the face balance between sync and settle (a native take, a native payout, a native fee collection) produces a credit where line 360 should revert; or a user who deposited through one face can no longer take through any.",
+   "harmless": "With the native face test double, and with a face whose unit differs from the native unit, every ordering of sync, native settle, face transfer, settle, take through either face, mint and burn leaves the sum of what the PoolManager owes at or below what it holds, each account receives no more than it paid, a fallen balance reverts at line 360, and users who deposited through either face can still take. Rounding gains bounded by one unit of the coarser face are recorded with their size and cost and do not count as a gain unless they can be repeated at a profit.",
+   "namesChains": [
+    42220,
+    137,
+    5042,
+    4217
+   ],
+   "whyChosen": "A3 is the assumption ASSUMPTIONS.md already records as failing on named networks, and line 360 is the only place where the two faces of one balance meet the accounting.",
+   "pinTest": {
+    "src/PoolManager.sol:360": {
+     "mutation": "wrap `paid = reservesNow - reservesBefore;` in unchecked, and separately invert to `paid = reservesBefore - reservesNow;`",
+     "testNamed": "test/Sync.t.sol SyncTest.test_settle_payOnBehalf",
+     "expectation": "The inverted subtraction should fail this test and most ERC-20 settles in both modes (underflow). The unchecked variant is expected to pass every test, because no test settles after the balance fell."
+    },
+    "src/PoolManager.sol:358-359": {
+     "mutation": "replace `CurrencyReserves.getSyncedReserves()` by 0 (reservesBefore = 0), and separately swap reservesNow for the stored reserves",
+     "testNamed": "test/Sync.t.sol SyncTest.test_settle_balanceInPool_shouldNotApplyDelta",
+     "expectation": "Expected to fail in both modes: with reservesBefore = 0 the settle credits the whole balance and the delta assertion is not 0."
+    },
+    "src/PoolManager.sol:285-286": {
+     "mutation": "replace `currency.balanceOfSelf()` in sync by 0 (stored reserves = 0)",
+     "testNamed": "test/Sync.t.sol SyncTest.test_sync_balanceIsNonzero",
+     "expectation": "Expected to fail in both modes at ASSERT_RESERVES_EQUALS."
+    }
+   },
+   "localExercise": "Private tree copy under core-code-plant-cells.work/tree-base. New forge test files test/cycle042/A3NativeFace*.t.sol, run with and without --isolate. Faces: (1) src/test/NativeERC20.sol unchanged (unit equal to the native unit, transfer needs no value); (2) ScaledNativeFace, own contract, balanceOf = native balance divided by 1e12 (6 decimals face over an 18 decimals native asset) and transfer moves amount times 1e12, and the reverse scaling (face finer than native); (3) ValueNativeFace, own contract, transfer is payable and returns false unless msg.value equals the amount. Each face is built again in step two to match what the network units report. Actors: Honest holds a liquidity position in native/X and in face/X pools and ERC-6909 claims of id 0 and of the face id; Attacker is an unlock callback contract. Orderings exercised: sync(face) or sync(0) or no sync; then native settle with value, face transfer, forced native send (selfdestruct), native take, face take, mint, burn; then settle, settleFor; with a native outflow (take of address(0), take through the face) between sync and settle. For each ordering that ends with all deltas zero the test compares Attacker's native balance plus claims before and after and the PoolManager balance against Honest's entitlement, and then lets Honest take everything it is owed through each face. A second method enumerates all action sequences up to a stated length over the alphabet above against an independent ledger model written in Python, or a halmos run on the _settle arithmetic."
+  }
+ ]
+}

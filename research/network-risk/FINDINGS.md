@@ -1,6 +1,6 @@
 # All findings
 
-174 findings on record after cycle 40, in-scope ones first.
+180 findings on record after cycle 42, in-scope ones first.
 
 ## F-012. Rebasing stETH held by the PoolManager gains and loses balance outside pool accounting
 
@@ -1484,6 +1484,59 @@ Sources:
 - https://raw.githubusercontent.com/circlefin/evm-gateway-contracts/master/src/modules/minter/Mints.sol (gatewayMint checks destinationCaller only when nonzero (lines 295-297) and mints to the attested recipient through IMintableToken.mint (lines 333-349))
 - https://developers.circle.com/gateway/references/technical-guide (destinationCaller zero means any caller may use the attestation; attestations expire after 10 minutes)
 - https://rpc.mainnet.arc.io (GatewayMinter proxy code at 0x2222222d..., implementation slot, 62 mint events in 200,000 blocks with none to the PoolManager, and receipt 0x22282f10... showing the face mint and the native Transfer from the system address)
+
+## F-176. One account owns every position of the Monad pool that can run the never-mined wide branch against USDT0, and it can bring the price into that range for dust
+
+Low severity, unverified. Effect: siphon. Who can trigger it: any account. Networks: Monad.
+
+What differs on the network: Monad validators execute the PoolManager as native code from the node's own compiler. The compiled block 0x5860, which holds the wide branch of getAmount1Delta (src/libraries/SqrtPriceMath.sol:250-252), has never run in a mined transaction, and no RPC call runs compiled code (inherited from cycles 30 to 40, not rechecked). On Ethereum every path of the bytecode is run by several clients.
+
+How it meets the code: Facts read in this cycle. The hookless pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e pairs the native asset as currency0 with USDT0 (0xe7cd86e13ac4309349f30b3435a9d337750fc82d, 6 decimals) as currency1, fee 9000, tick spacing 90. It was initialized on 29 November 2026 at 09:48 UTC (block 126,401,989) at tick -322,901 and has never swapped. All six of its positions were minted to one account, 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866, in blocks 126,401,989 to 126,405,414: liquidity 9,741,408,947 on the full range, 13,829,739,401 on [-462060, 338580], 34,692,439,991,831,641,507,680 on [255150, 887220], 3,340,265,053,676,744,585,543,341,880,047,909 (above 2^111) on [760950, 887220], and two positions below the price. The last one cost 0.1 of the native asset. What the owner can do, under the specification: remove the first three positions listed, after which no liquidity lies between the price and tick 760,950, and a swap of USDT0 for the native asset then walks the price to tick 760,950 at no cost, because each step with zero liquidity has amountIn 0 (src/libraries/Pool.sol:344-368, src/libraries/SwapMath.sol:66-71). The next step computes getAmount1Delta from tick 760,950 to tick 783,270, the end of the bitmap word, with a product of 264 bits, so it is the first run of block 0x5860 on the validators. With the specified result, 228,584,331,828,846,172,729,349,658,593,674,025,944,730,919,948,065 units of USDT0, the comparison at SwapMath.sol:69 is false, an input of 1 USDT0 moves the price by 23 units of sqrtPriceX96 and pays out nothing. What a wrong word would do: a result at or below the remaining input makes the step reach its target, the price lands at tick 783,270 for that small input, and the owner receives 67,361,495,465,799,570 wei of its own deposit. From inside the range the specified arithmetic prices the native asset near 10^34 units of USDT0 per wei: an exact-output swap for 57,118,198,608 units, the whole USDT0 balance of the PoolManager, costs 1 wei and 1 wei of fee (its own price move has a 132 bit product and does not use the wide branch; the wide word appears once more, in the comparison at SwapMath.sol:89-91). take (src/PoolManager.sol:291-297) pays it from the balance all pools share. Any ERC-20 can stand in for USDT0, since the native asset sorts first and makes every token currency1. The amounts were computed twice: by the integer transcription tools/opdiff/v4math.py and by the repository's own TickMath, SqrtPriceMath and SwapMath compiled with solc 0.8.26 in a forge test of pure library calls (forge/test/PoolArith.t.sol); both give the same words.
+
+What is at risk: [D] No loss under the specification, and nothing in this cycle or earlier ones shows that block 0x5860 returns a wrong word. If it returned a result at or below the remaining input at the comparison of src/libraries/SwapMath.sol:69, once, the loser would be every pool that holds USDT0 in the PoolManager, 57,118 USDT0 at the time of reading, and by the same construction every other ERC-20 it holds on Monad. The grade is D because the pool facts are RPC answers and the link to a fault is not shown; the arithmetic alone stands at B (two implementations agree).
+
+What it takes: A fault in the native code of block 0x5860 on the validators, which is unconfirmed. Everything else is in the hands of the one account that owns the positions, at the cost of gas. Lead L-1397 (a solver proof of the emitted instructions for every input) and a mined canary are the two things that decide it.
+
+What can be done: The deployer should send the canary of CANARY.md on Monad in a pool of its own with a test token as currency1 before this pool is used, so that the first validator run of block 0x5860 is one whose values are known in advance. Monitor: any transaction of 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866, any ModifyLiquidity with a negative liquidity change in this pool (the removal of the positions between the price and the range comes first), and its first Swap. The PoolManager has no pause, so on a wrong value the only steps are to warn holders of pooled ERC-20 balances on Monad and to ask the Monad team for a fix.
+
+Code: `src/libraries/SqrtPriceMath.sol:234-253`, `src/libraries/SwapMath.sol:63-99`, `src/libraries/Pool.sol:344-368`, `src/PoolManager.sol:226`, `src/PoolManager.sol:291-297`.
+
+Sources:
+
+- https://rpc.monad.xyz eth_getLogs (PositionManager Transfer to the account, 5,035 chunks, no gap), eth_getTransactionReceipt, eth_call name, symbol, decimals, balanceOf (the six positions, their owner, the token and the PoolManager balance; out/monad-actor.json, out/monad-pool-token.json)
+- https://rpc.monad.xyz eth_getBlockByNumber and eth_getBlockReceipts for blocks 126,401,989 to 126,803,473 (no Swap log of the pool exists in headers whose hashes recompute; out/monad-bloom.json)
+- https://docs.monad.xyz/developer-essentials/changelog/releases (v0.16.7 is the release on mainnet since 26 November 2026)
+
+## F-177. Until Lagoon, OP Mainnet, Unichain and Ink accept BLS12-381 precompile inputs larger than a transaction the Ethereum public mempool carries, so the honest side of a permissionless dispute can load the result only through a block builder
+
+Low severity, plausible. Effect: degrade. Who can trigger it: any account. Networks: Optimism, Unichain, Ink.
+
+What differs on the network: On Ethereum a precompile call needs no second party. On these three chains a dispute about a block is decided by kona-client 1.9.0 inside the Cannon MIPS64 machine, and that program does not compute the BLS12-381 precompiles itself. It reads the result from the PreimageOracle contract on Ethereum (bls12_pair.rs:60 of the v1.9.0 client, precompile_run), and the result is there only after someone has called loadPrecompilePreimagePart with the whole input as calldata. The node builds of the three chains (op-revm at commits 72207294 and 65e80332) accept a G1 MSM input of 288,960 bytes, a G2 MSM input of 278,784 bytes and a pairing input of 156,672 bytes until Lagoon. The geth mempool refuses a transaction above 131,072 bytes (txMaxSize). The op-revm source states that the Lagoon limits of 130,720, 130,752 and 130,560 bytes exist to keep that upload under the mempool size, and that the Jovian pairing limit exceeds it.
+
+How it meets the code: An account deploys a contract on the L2 that builds a pairing input of 156,672 bytes in memory and calls precompile 0x0f. The call costs 32,600 gas for each of the 408 pairs plus 37,700, which is 13,338,500 gas and fits a block. The account then challenges an honest proposal that covers this block. The proposer's claims sit at even depths and the account's at odd depths. The account agrees with the honest execution trace up to the instruction that reads the precompile result and disagrees there, so its claim at depth 73 concerns that one instruction. Depth 73 is the maximum, so the proposer can remove that claim only with step(). The MIPS64 step reads the preimage part from the oracle, and readPreimage reverts when the part has not been loaded. Loading it needs one Ethereum transaction with 156,672 bytes of calldata, or up to 288,960 bytes for an MSM input. By this review's arithmetic the pairing case needs about 15.8 million gas, under the 16,777,216 gas cap per transaction, and Ethereum's current fork (active since 1,767,747,671, no next fork in eth_config) does not price it out. The transaction is above the mempool size limit, so it reaches a block only if a builder takes it directly. If the proposer does not get it mined before its clock of 302,400 s runs out, the claim at depth 73 stands, the proposer's claims above it are countered and the game resolves for the challenger. Every later honest proposal covers the same block and can be defeated the same way, so the anchor cannot move past it. A false root cannot be made to win by this route: the claim at depth 73 always opposes the root claim, so it is the author of the root who must call step().
+
+What is at risk: [C] No PoolManager balance moves and no line of src/ is involved. If the honest side fails to deliver the oversized transaction, withdrawals to Ethereum from that chain stop finalising until the guardian changes the respected game type (a type 5 game with a named proposer is installed in all three factories), and the account wins the proposer's bonds, 329.96 ETH per game at the bond schedule read from chain, against 361.28 ETH of its own at risk. Liquidity providers, swappers and claim holders keep their funds on the L2; what is delayed is the exit of assets they take out of the PoolManager. The grade rests on source read at the exact commits and on values read from Ethereum. No dispute of this kind has been mined: across 4,134 games compared this cycle the deepest dispute reached depth 31.
+
+What it takes: An account that can post about 361 ETH of bonds and accepts losing them if the honest side responds. The proposer, or anyone helping it, fails to get one transaction of 157 to 289 KB into an Ethereum block within the game clock. Lagoon is not yet active on the chain. Two links were not confirmed: whether the challenger software the operators run submits such a transaction through a builder, and how builders treat transactions above 128 KB. Nothing was sent to test either.
+
+What can be done: The deployer needs no action for funds on the L2. A monitor can read claimDataLen() of every type 9 game on the three factories and alert when it exceeds 31, and alert when a game resolves for the challenger although its claim equals the root recomputed from the deployer's own node (scripts/truth.py in the work directory does the comparison). While such a game exists, exits from that chain should be treated as delayed. Operators can keep a builder route for loadPrecompilePreimagePart ready. Lagoon removes the gap on 11 January 2027.
+
+Second reviewer's corrections: The impact also needs: if Ethereum activates Glamsterdam before the chains activate Lagoon, the MSM inputs between the Lagoon and Jovian limits cannot be uploaded at all (op-revm precompiles.rs comment at 72207294), which turns the delay into a stall that only the guardian can end. eth_config shows no such fork scheduled today.
+
+Code: `src/PoolManager.sol:291-297`, `src/types/Currency.sol:44-52`.
+
+Sources:
+
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/72207294/rust/op-revm/src/precompiles.rs (JOVIAN_G1_MSM_MAX_INPUT_SIZE 288,960, JOVIAN_G2_MSM_MAX_INPUT_SIZE 278,784, JOVIAN_PAIRING_MAX_INPUT_SIZE 156,672, the Lagoon values, and the comment that the Lagoon limits keep the PreimageOracle upload under the 128 KiB mempool limit and that the Jovian pairing limit exceeds it; karst() keeps the Jovian BLS entries)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/kona-client/v1.9.0/rust/kona/bin/client/src/fpvm_evm/precompiles/bls12_pair.rs (the kona client runs the pairing precompile through precompile_run against the oracle and applies the Jovian limit of 156,672 bytes)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/develop/packages/contracts-bedrock/src/cannon/PreimageOracle.sol (loadPrecompilePreimagePart takes the input as calldata, requires gas of at least requiredGas times 64/63 plus a reserve, and stores the result part; only keccak preimages have a chunked proposal path)
+- https://specs.optimism.io/experimental/contracts/cannon/preimage-oracle.html (readPreimage must revert if the part has not been loaded)
+- https://raw.githubusercontent.com/ethereum/go-ethereum/master/core/txpool/legacypool/legacypool.go (txSlotSize 32 * 1024 and txMaxSize 4 * txSlotSize (128 KB))
+- https://raw.githubusercontent.com/ethereum/go-ethereum/master/params/protocol_params.go (MaxTxGas 1 << 24, Bls12381PairingBaseGas 37,700, Bls12381PairingPerPairGas 32,600)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/develop/packages/contracts-bedrock/src/dispute/SuperFaultDisputeGame.sol (step() requires the parent claim at MAX_GAME_DEPTH; a move past MAX_GAME_DEPTH reverts with GameDepthExceeded)
+- https://ethereum-rpc.publicnode.com eth_call getRequiredBond(uint128) for depths 0 to 73, maxGameDepth(), splitDepth(), maxClockDuration() on game 0xf177be1cc911f7283685eb2e4816f83f489c312a at the finalized tag (bonds 0.08 ETH at depth 0 and 60.0 ETH at depth 73; sum 361.277932 ETH over odd depths and 329.956762 ETH over even depths; depth 73, split 30, clock 302,400 s)
+- https://ethereum-rpc.publicnode.com eth_config (current fork activation time 1,767,747,671, blob maximum 21, next fork none)
+- https://raw.githubusercontent.com/ethereum-optimism/specs/main/specs/protocol/lagoon/exec-engine.md (Lagoon reduces the three BLS12-381 input limits from the Jovian values)
 
 ## F-006. Source disagrees with two interface comments and two test conditions, and none of the four changes who can move funds
 
@@ -3646,6 +3699,56 @@ Sources:
 - research/network-risk/cycles/040/theme-reference-outside-oracles.work/out/fault-matrix.json:1 (Fault F18 is caught by the review battery and by none of the three outside layers.)
 - src/libraries/FullMath.sol:24 (let mm := mulmod(a, b, not(0)) runs on every mulDiv call.)
 
+## F-179. The bill of materials published with tempo v1.19.2 lists the archive and no crate, so no published record ties the one Tempo client binary to its lockfile
+
+Low severity, confirmed. Effect: degrade. Who can trigger it: sequencer, validator or bridge committee. Networks: Tempo.
+
+What differs on the network: Tempo has one client, and the installer in its repository (tempoup/tempoup lines 70 to 80 and 603 to 620) downloads a prebuilt archive from the GitHub release and checks its sha256 and signature. The SPDX file published next to each archive names one package, the archive itself, and one file with a zero SHA1. It names no Rust crate and no version of the interpreter (evm2) or of the 256 bit integer library (ruint). The binaries carry no embedded dependency list either.
+
+How it meets the code: The words that MULMOD, DIV, MOD, SDIV and SAR return inside FullMath, SqrtPriceMath, TickMath and TickBitmap come from evm2 and ruint as linked into the release binary. A binary built with another version of either, for example with the withdrawn ruint 1.21.0 whose long division compares the two top limbs with less-or-equal in place of less-than (src/algorithms/div/knuth.rs line 135 against 136 of 1.21.1), would still match its published sha256, its signature and its SPDX file, because all three describe the archive and not what was compiled into it. Every validator would then finalise what that binary computes and no second client exists to disagree. This cycle closed the gap for v1.19.2 by reading the binaries: all 318 crate versions the x86-64 binary names and all 319 the arm64 binary names are lockfile packages, ruint appears as 1.21.1 only, and the 126 panic locations of ruint and evm2 in the x86-64 binary (125 on arm64) fall on a panicking expression of the pinned sources, 124 by an automatic rule and two by reading. The same locations fall on a panicking expression in 2 of 11 cases for ruint 1.20.0, 1.17.2 and 1.16.0 and in 49 of 115 for evm2 main. They fall on one in 11 of 11 cases for ruint 1.21.0, so line positions cannot tell the withdrawn release from the fixed one; that rests on the path string ruint-1.21.1 and on the directed MULMOD vectors of earlier cycles on this build (inherited from cycle 39, not rechecked).
+
+What is at risk: [B] No loss path for an ordinary account. If a release were built from other dependency versions than the tag pins, a pool price, tick, liquidity or fee growth word computed by that binary could differ from the source's math and every pool on Tempo would share it; the party that can cause this is whoever builds and signs the release. For v1.19.2 two scans that share no code agree that the binaries name the pinned versions, and 9 of 10 planted faults were reported by both.
+
+What it takes: Control of the Tempo release build or its signature, or a build environment that resolves dependencies differently from the lockfile. Not reachable by an ordinary account.
+
+What can be done: Before each Tempo release is adopted, run scripts/binscan.py and scripts/binscan_b.sh of this cycle on the new binary with the lockfile of its tag and require zero names outside the lockfile and exactly one ruint and one evm2 version; run scripts/locs.py and scripts/loccheck.py and require every ruint and evm2 panic location to fall on a panicking expression of the pinned source. Ask the Tempo team to publish a crate-level bill of materials (cargo auditable or cargo cyclonedx output) with each release and to make the build reproducible. Hold liquidity incentives on Tempo for a release that fails the scan.
+
+Second reviewer's corrections: Grade of the impact: the two scans that agree are both this review's reading of one binary, so the item is [C] (source identity read from the binary), not [B]. Not every lockfile git source is named in the binary (inkwell and invariants-core leave no checkout path in the darwin binary), which does not change the conclusion because neither is on the execution path. actor: operator is correct.
+
+Code: `src/libraries/FullMath.sol:24`, `src/libraries/FullMath.sol:48`, `src/libraries/FullMath.sol:112`, `src/libraries/SqrtPriceMath.sol:252`, `src/libraries/UnsafeMath.sol:14`, `src/libraries/TickBitmap.sol:24-26`.
+
+Sources:
+
+- https://download.tempo.xyz/binaries/v1.19.2/tempo-v1.19.2-x86_64-unknown-linux-gnu.tar.gz.spdx.json (the SPDX file holds one package (the archive, sha256 7722426b...eae3) and one file entry with SHA1 of forty zeros, written by syft 1.51.1 on 2026-11-27)
+- https://download.tempo.xyz/binaries/v1.19.2/tempo-v1.19.2-x86_64-unknown-linux-gnu.tar.gz (archive and binary hashes equal the published .sha256 files; strings and relocation records of the binary name ruint 1.21.1, evm2 7c9f3b6 and commit c0c9372)
+- https://raw.githubusercontent.com/tempoxyz/tempo/tempo%2Fv1.19.2/Cargo.lock (the lockfile at the tag pins ruint 1.21.1 (checksum a0de3fa9...55f2) and evm2 at 7c9f3b6deb23005fc84596ba1b13a6492d942014)
+- https://static.crates.io/crates/ruint/ruint-1.21.1.crate (the crate file hashes to the lockfile checksum; its source and that of 1.21.0, 1.20.0, 1.17.2 and 1.16.0 were used to test the panic locations; the diff of 1.21.0 against 1.21.1 changes one comparison in src/algorithms/div/knuth.rs)
+- https://rpc.mainnet.tempo.xyz (web3_clientVersion tempo/v1.19.2-c0c9372/x86_64-unknown-linux-gnu at block 51602111)
+
+## F-180. Arc endpoints prove storage for the newest block only, so a wrong PoolManager word can be shown by proof only by a party that was recording proofs when it was written
+
+Low severity, plausible. Effect: degrade. Who can trigger it: sequencer, validator or bridge committee. Networks: Arc.
+
+What differs on the network: On Ethereum an archive node proves any storage word of any past block. On Arc the official endpoint refuses eth_getProof and the three public providers that serve it keep a proof window of one block at 0.5 seconds per block. All answering builds are releases of one code base, arc-node; that two of the three commits are unpublished is inherited from cycle 39 and was not rechecked.
+
+How it meets the code: If the one execution client computed a pool word differently from the source in some block, validators would finalise it. An outside party could show the difference only by replaying the block from a proven state before it to the proven state after it. On Arc both proofs must be asked while the block is the head, with the slots chosen before the transaction is known. This cycle did that for 79 transitions by asking up to 3,600 slots blind every one to two seconds; 299 more ranges could not be decided because a transaction touched a slot outside the set that was asked. A removal, a burn, a donation, an initialize and the creation of a position were not among the closed ones, and one swap crossed an initialised tick.
+
+What is at risk: [D] No loss path for an ordinary account. The exposure is that a faulty word on Arc would be finalised without a public record that proves it, and that the evidence of this review covers only what a head watcher happened to catch. The proof window and the refusals are endpoint answers, hence grade D for this item; the transitions that did close are graded A in the cleared list.
+
+What it takes: A fault in the arc-node execution build, or an operator who serves a wrong state. Not reachable by an ordinary account.
+
+What can be done: The deployer should run scripts/arccap.py with a watch set from scripts/watchset.py against its own Arc node from the day of deployment and keep the answers, so that any block can be replayed later with scripts/arcbuild.py and scripts/arcverify.py. Ask Circle for an archive endpoint that serves eth_getProof and debug_traceTransaction for past blocks. Monitor: every closed transition must report ok; a verdict with 'fail' is the alarm.
+
+Second reviewer's corrections: The proof window statement holds for the free tiers only; Allnodes advertises archive access with a personal token on the same host, which may remove the 'recording at the head' condition. Unconfirmed link: whether that tier serves eth_getProof for old Arc blocks. actor: operator is correct.
+
+Code: `src/libraries/Pool.sol:279-470`, `src/PoolManager.sol:291-297`, `src/PoolManager.sol:349-364`.
+
+Sources:
+
+- https://arc-rpc.publicnode.com (eth_getProof answers at the head and the error 'distance to target block exceeds maximum proof window' one block back; arc_getVersion v0.8.5 (602eed3b))
+- https://arc.drpc.org (eth_getProof at the head only (HTTP 400 for older blocks); arc_getVersion v0.8.6 (8e8edb7a))
+- https://rpc.mainnet.arc.io ('method not supported: eth_getProof', debug_traceBlockByNumber and eth_simulateV1; arc_getVersion v0.8.6-rc1 (37812c61))
+
 ## F-117. Six go-ethereum family nodes run a Go toolchain with a published silent dead store miscompile, and no function on the opcode or state path has the triggering shape
 
 Info severity, confirmed. Effect: degrade. Who can trigger it: sequencer, validator or bridge committee. Networks: Ethereum, Arbitrum One, Robinhood Chain, Polygon, BNB Smart Chain, Avalanche.
@@ -4448,6 +4551,29 @@ Sources:
 - https://raw.githubusercontent.com/OffchainLabs/go-ethereum/f1c5f02/core/vm/instructions.go (source of the 25 handlers compiled for the comparison; analysis_legacy.go, memory.go and stack.go come from the same commit)
 - https://ethereum-rpc.publicnode.com eth_call wasmModuleRoot() on 0x4DCeB440657f21083db8aDd07665f8ddBe1DCfc0 and 0x23a19d23e89166adedbdcb432518ab01e4272d94 at block 26527059; https://rpc.hyperliquid.xyz/evm on 0x508C173dFe5F737B3493195Bf785d71fA76fD217 at block 52636107 (all three rollups return 0xc10cd7ec6acaf1c441a3f6bd0900ad20f15855ba775a96f1939118cbc629dc97)
 
+## F-175. Acceptance by MegaETH's public validator leaves most wide MULMOD words of the PoolManager unbound
+
+Info severity, unverified. Effect: degrade. Who can trigger it: sequencer, validator or bridge committee. Networks: MegaETH.
+
+What differs on the network: MegaETH blocks are built by one closed producer. The only independent execution is the public stateless validator, which re-executes a block from a witness and compares the state root, receipts root, logs bloom and gas used with the header. On Ethereum several client implementations execute every block.
+
+How it meets the code: The validator compares four header fields, so a word inside the execution is bound only if it changes one of them. FullMath.mulDiv multiplies the high limb prod1 by 2^256 divided by the largest power of two in the denominator (src/libraries/FullMath.sol:59-75). For an odd denominator that factor is 0 and prod1 does not reach the result. For an even denominator a wrong prod1 changes only the top bits of the result, which the cast to uint160 at src/libraries/SqrtPriceMath.sol:47 removes, and in getAmount0Delta the result of a step that does not reach its target is used only in the comparison at src/libraries/SwapMath.sol:69 and overwritten at SwapMath.sol:77. Words computed inside a frame that reverts either way are also free. A producer that returned a wrong word in one of these positions would produce the same block, and the validator would accept it. A producer that returned a wrong word where the amount is used, or one that changes a branch, produces a different receipts root and is rejected.
+
+What is at risk: [A] No funds are at risk through these positions: in every one of the 176,038 planted replays that the validator accepted, the amounts, prices, logs, gas and state of the block are identical to the unplanted block. The consequence is for the weight of evidence. Of 30,639 planted wide executions of pc 22892 in 12,804 blocks, acceptance binds even the low bit of the MULMOD word in 3,440 (1,594 of 9,043 blocks whose executions were all planted reject a low bit flip). Earlier cycles counted 70,836 accepted wide runs of pc 22892 (inherited from cycle 40, not rechecked) as evidence that the producer computes MULMOD with modulus 2^256-1 as specified; about one run in 9 carries that evidence. The same rule says what the canary must do: at site B (pcs 22585 and 22639, src/libraries/SqrtPriceMath.sol:250-252) the denominator is 2^96, so every bit of prod1 is bound, but only in a step that uses the amount.
+
+What it takes: The producer would have to compute a wide MULMOD differently from the interpreter of the validator. Nothing in this cycle or earlier ones suggests that it does. An ordinary account cannot cause it.
+
+What can be done: Count as evidence for the producer only the accepted executions whose plant is rejected. After the canary swap of CANARY.md is mined on MegaETH, run scripts/envplant.sh on its block with PLANT_SITE at pcs 22585 and 22639 and modes bit0 and plus1, and require validation_failed for each; a plant that validates means the step only compared the word, and the tighter canary (fee 0, a step that reaches its target) is needed. Keep running the unmodified validator on every block with a PoolManager log.
+
+Code: `src/libraries/FullMath.sol:24-33`, `src/libraries/FullMath.sol:59-75`, `src/libraries/FullMath.sol:109-116`, `src/libraries/SqrtPriceMath.sol:47`, `src/libraries/SqrtPriceMath.sol:204-209`, `src/libraries/SwapMath.sol:64-77`, `src/libraries/SqrtPriceMath.sol:234-253`.
+
+Sources:
+
+- https://raw.githubusercontent.com/megaeth-labs/stateless-validator/e1618ed7f8b6d57d845a355cc3b98d0d35fd80a8/crates/stateless-core/src/executor.rs (validate_block compares withdrawals root, receipts root, logs bloom, gas used and state root with the header and nothing else (fetched in this session, identical to the local copy apart from the added driver))
+- https://raw.githubusercontent.com/megaeth-labs/stateless-validator/e1618ed7f8b6d57d845a355cc3b98d0d35fd80a8/bin/stateless-validator/src/replay.rs (block-list mode validates each block on its own and does not check that the witness pre-state is the parent post-state)
+- https://docs.megaeth.com/node-operation/stateless-validation/validator-architecture (the validator re-executes each block against a witness and checks the header commitments; it does not decide canonicity)
+- https://mainnet.megaeth.com/rpc (blocks and witnesses of the 44,713 replayed blocks, web3_clientVersion mega-reth/v2.3.1-4499c42@mnet-ash-rpc-2)
+
 ## F-023. Celo governance can move native CELO out of the PoolManager through the CELO token proxy and the transfer precompile
 
 High severity, confirmed. Effect: both. Who can trigger it: owner, fee controller or chain governance. Networks: Celo.
@@ -4677,6 +4803,33 @@ Sources:
 - https://raw.githubusercontent.com/0xPolygon/bor/develop/params/config.go (BorMainnetChainConfig SalvadorBlock 98688600 and the BlockAlloc entry with the sweeper code. Earlier BlockAlloc entries replace 0x1010, 0x1001 and WMATIC 0x0d500B1d...)
 - https://raw.githubusercontent.com/0xPolygon/bor/develop/consensus/bor/bor.go (changeContractCodeIfNeeded: SetCode on each listed address, balance set only if zero, called in finalisation (lines 1289, 1381-1398, 1441, 1501))
 - eth_call PoolManager.balanceOf(address,uint256) and PositionManager.balanceOf on https://polygon-bor-rpc.publicnode.com, block 0x5d5eb62 (the five targets hold no claims in six currency ids and no position NFTs)
+
+## F-178. The proof program that OP Mainnet, Unichain and Ink respect today gives the Lagoon fork the Karst precompile set, so its prestate has to be replaced before 11 January 2027
+
+Low severity, confirmed. Effect: both. Who can trigger it: owner, fee controller or chain governance. Networks: Optimism, Unichain, Ink.
+
+What differs on the network: Ethereum has no second program that must be upgraded in step with its clients. At Ethereum block 26,529,710 the three DisputeGameFactories return, for game type 9, the absolute prestate 0x03e5a54835d39c1d83b198314473e1f111c3539c04f65c3e8a9b8ccebe3737c9, which the published prestate list maps to cannon64-kona-interop of release 1.9.0. In kona-client v1.9.0, provider.rs lines 55 and 66 give OpSpecId::LAGOON the karst() and accelerated_karst() precompile sets, and a test in the same file asserts that Lagoon uses the Karst set. The node builds on the three chains (commits 72207294 and 65e80332) give Lagoon its own set with BLS12-381 input limits of 130,720, 130,752 and 130,560 bytes in place of 288,960, 278,784 and 156,672. The tag kona-client/v1.10.0-rc.1 has the Lagoon mapping. The published list still names 1.9.0 as latest_stable and has no later entry. The Upgrade 22 notice says every permissionless chain that activates Lagoon needs a new absolute prestate and that prestate hashes will be added when the releases are published.
+
+How it meets the code: Lagoon activates at 1,799,683,201. If gameArgs(9) still named the 1.9.0 prestate then, any account could send a transaction that calls precompile 0x0c, 0x0e or 0x0f with an input between the two limits, for example a pairing input of 131,328 bytes. The nodes would fail the call and the program would compute a result. From that block on the root the chain has and the root the program computes would differ. An honest proposal could then be defeated by anyone at the step level, and a proposal of the program's root could be defended by anyone. A contract that starts a withdrawal only on the branch where the call succeeds would give its author a withdrawal on Ethereum for value it still holds on the L2. Lagoon also adds a post-execution transaction of type 0x7D. The block executor file that holds its refund logic (rust/alloy-op-evm/src/block/mod.rs) is byte identical at the program tag and at both node commits, so the precompile set is the one Lagoon difference found in the files read; the derivation code of the program was not read.
+
+What is at risk: [C] No loss path exists today. If the three chains reached Lagoon with the present prestate, the collateral of every asset bridged to them would be exposed and exits would stall; balances inside the PoolManager on the L2 would not change. The grade rests on source read at the release tag and the node commits and on the prestate read from Ethereum by two providers.
+
+What it takes: The owner of the dispute contracts (the proxy admin owner 0x5a0Aae59D09fccBdDb6C6CcEB07B7279367C3d2A for all three chains) does not install a Lagoon prestate before the activation time. That is an omission by governance; it has replaced the prestate for every earlier fork. The notice also plans to move OP Mainnet and Unichain to a ZK game of type 10 on 14 January 2027, three days after activation.
+
+What can be done: The deployer can read gameArgs(9) from the factory that each OptimismPortal names (after the migration of 14 December 2026 the factory address of OP Mainnet and Unichain changes, so read OptimismPortal.disputeGameFactory() first). Before 11 January 2027 16:00:01 UTC the first 32 bytes must differ from 0x03e5a548...37c9 and must appear in the published prestate list under a release whose provider.rs maps LAGOON to lagoon(). If they do not, treat bridge exits of the three chains as unbacked from the activation time and hold new liquidity back.
+
+Second reviewer's corrections: The finding says the published list has no entry later than 1.9.0. The copy of standard-prestates.toml fetched on 2026-12-01 (sha256 88b37ece6c5ea9c3759e1d75d5c78f7d739e63066f53c720ae9ae39cbe72a6b1) has a 1.10.0-rc.1 entry, cannon64-kona-interop 0x034589520fac03115a1d2f1dc8ae3632c15593d4b084a6bbb985966f20fed93d, and latest_stable is still 1.9.0. A release candidate whose provider maps LAGOON to lagoon() is therefore published with a prestate hash; the deployer check in the mitigation should accept a hash under a release whose provider.rs maps LAGOON to lagoon(), and 1.10.0-rc.1 is one.
+
+Code: `src/PoolManager.sol:291-297`, `src/types/Currency.sol:44-52`.
+
+Sources:
+
+- https://ethereum-rpc.publicnode.com eth_call gameArgs(9) on 0xe5965ab5962edc7477c8520243a95517cd252fa9, 0x2f12d621a16e2d3285929c9996f478508951dfe4 and 0x10d7b35078d3baabb96dd45a9143b94be65b12cd at block 26,529,710, same words from https://rpc.mevblocker.io (prestate 0x03e5a548...37c9 and VM 0xacc005dcd857b401e4732e6f7837135a22825cfa for game type 9 on all three chains)
+- https://raw.githubusercontent.com/ethereum-optimism/superchain-registry/main/validation/standard/standard-prestates.toml (0x03e5a548...37c9 is cannon64-kona-interop of 1.9.0 and 1.9.0-rc.1; latest_stable is 1.9.0)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/kona-client/v1.9.0/rust/kona/bin/client/src/fpvm_evm/precompiles/provider.rs (OpSpecId::KARST | OpSpecId::LAGOON => karst() at line 55, accelerated_karst at line 66, and the test text 'LAGOON should use karst() precompiles')
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/72207294/rust/op-revm/src/precompiles.rs (the node build maps LAGOON to lagoon() with the lower BLS12-381 limits)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/kona-client/v1.10.0-rc.1/rust/op-revm/src/precompiles.rs (the release candidate maps LAGOON to lagoon())
+- https://docs.optimism.io/notices/upgrade-22 (Lagoon mainnet activation 1,799,683,201; a new absolute prestate is required for permissionless chains; prestate hashes to be added; migration on 14 December 2026; ZK game planned for 14 January 2027)
 
 ## F-058. BNB Smart Chain runs a call from the system address with its stated value and moves no balance, and no ordinary sender can be that address
 

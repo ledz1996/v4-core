@@ -87,6 +87,14 @@ def check(g):
     return errs
 
 
+def board_fact():
+    """One line of the facts strip for the plant matrix of GAME.md, if the board exists."""
+    try: m = json.load(open(f"{R}/state/plant-matrix.json"))
+    except Exception: return []
+    total = len(m["rows"]) * len(m["columns"]); vals = [c.get("value") for c in m.get("cells", {}).values()]
+    h = vals.count("harmless"); pl = vals.count("plant")
+    return [f'<li><b>{total - h - pl}</b><span>board cells unknown, {h} harmless, {pl} plant</span></li>']
+
 def facts():
     L = json.load(open(f"{R}/state/ledger.json"))
     F = [f for f in json.load(open(f"{R}/state/findings.json"))["findings"] if f.get("status") != "refuted"]
@@ -165,7 +173,7 @@ def export(fx):
         if x.get("status") not in ("open", "parked"): continue
         ls.append({"kind": "lead" if x["status"] == "open" else "parked", "id": x["id"], "cycle": x.get("cycle"), "chainIds": x.get("chainIds", []),
                    "lens": x.get("lens"), "priority": x.get("priority", "low"), "question": x.get("question", ""), "why": x.get("why", ""),
-                   "origin": x.get("origin", ""), "attempts": len(x.get("attempts", []))})
+                   "origin": x.get("origin", ""), "attempts": len(x.get("attempts", [])), "note": x.get("parkNote", "")})
     ls.sort(key=lambda x: (x["kind"] != "lead", rank(x["priority"], PRI), -int(re.sub(r"\D", "", x["id"]) or 0)))
     return fs, pot + ls, run, meta
 
@@ -357,7 +365,7 @@ JS = r"""
       var t = 'Raised in cycle ' + x.cycle + (x.origin ? ' by the ' + x.origin : '') + '.';
       if (x.fresh) t += ' It gets its number when the cycle is merged.';
       if (x.attempts) t += ' Tried ' + x.attempts + (x.attempts === 1 ? ' time' : ' times') + ' without a final answer.';
-      if (x.kind === 'parked') t += ' Parked: the answer needs something the review cannot reach.';
+      if (x.kind === 'parked') t += x.note ? ' Parked in the review game: ' + x.note : ' Parked: the answer needs something the review cannot reach.';
       b.appendChild(el('p', 'meta', t)); d.appendChild(b);
     });
     return d;
@@ -523,7 +531,7 @@ def render(g, fx, fs, pot, run, meta, today):
          f'<li><b>{fx["cycle"]}</b><span>cycles merged, last on {esc(fx["date"])}</span></li>',
          f'<li><b>{fx["findings"]}</b><span>findings, {fx["inScope"]} within an ordinary account\'s reach</span></li>',
          f'<li><b>{fx["cleared"]:,}</b><span>checks that came out safe</span></li>',
-         f'<li><b>{fx["open"]}</b><span>open leads</span></li>', "</ul>",
+         f'<li><b>{fx["open"]}</b><span>open leads</span></li>'] + board_fact() + ["</ul>",
          '<div class="bar">', '<nav class="tabs" aria-label="Views">',
          f'<a class="tab" id="tab-run" href="#run">Cycle {meta["cycle"]}<span>{"merged" if meta["merged"] else "latest run"}</span></a>',
          f'<a class="tab" id="tab-findings" href="#findings">Findings<span>{len(fs)}</span></a>',

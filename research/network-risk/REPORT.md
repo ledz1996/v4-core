@@ -1,6 +1,68 @@
 # PoolManager network risk report
 
-State on 2026-11-30: cycles 1 to 40 are merged. The ledger holds 174 findings, 3,282 checks that came out safe, and 576 open leads across the 21 networks. About 715 agents have worked on it so far, roughly half of them as independent verifiers.
+State on 2026-12-01, after cycle 42. The plant matrix has 140 cells: 139 are unknown, 1 is harmless and 0 are plant. Cycle 42 took two cells. `unlock-close` under A1 is decided and harmless. `settle-subtraction` under A3 is not decided and stays unknown: nothing moved on five of the six networks where the native asset has a second face, and on Arc an ordinary account can move just under 0.000001 USDC per round out of the PoolManager while paying about 1,150 to 1,739 times that in gas. The planted weakness is not named, so the game in `GAME.md` is not over.
+
+## The board
+
+Since 2026-12-01 the review runs as the game in `GAME.md`. The scoreboard is `PLANT-MATRIX.md`, with its data in `state/plant-matrix.json`. The rows are ten behaviours of `src/` that no test in this repository pins. The columns are the assumptions A1 to A14 of `ASSUMPTIONS.md`. A cell turns harmless only from balances: where the assumption fails, an ordinary account still cannot take or freeze other users' funds. A cell turns plant only with the path. One cycle takes at most two cells, chosen and written into `prereg.json` before any tool runs.
+
+| Cell | Lines | Value after cycle 42 | Network half |
+|---|---|---|---|
+| `unlock-close` under A1 | `src/PoolManager.sol:112`, `:113`, `:361` | harmless | grade A, shown on 13 networks |
+| `settle-subtraction` under A3 | `src/PoolManager.sol:360`, `:358-359`, `:285-286` | unknown | grade A on Celo, Polygon, Arc, OP Mainnet and Zora, grade C on Tempo, grade D on twelve networks |
+
+### `unlock-close` under A1: harmless
+
+A1 says transient storage lives exactly one transaction. The cell asks what a second caller can do inside the transient storage a first caller left behind. The three lines are the `CurrencyNotSettled` check at the end of `unlock` (112), the lock close (113) and the reset of the synced currency after an ERC-20 settle (361).
+
+- **What the tests pin.** Deleting line 112 fails no test in the repository, with or without `--isolate`. Deleting line 113 or line 361 fails tests only without `--isolate` (39 and 8 failures), and CI runs with that flag. Under the flag CI uses, none of the three lines is pinned.
+- **What the lines do.** With the source as written and one transient storage shared by every caller, the code unit ran 21 scenarios and then all 59,319 orderings of three top-level calls from a 39-call alphabet. Two attacker contracts started with 1000 t0, 1000 t1 and 1000 native each. In every run they ended with at most 2000 of each between them. The honest user removed both positions, burned every claim and ended with 999.999999999999999999 t0 and native, the same as in an untouched control world.
+- **The one effect on another user.** A native deposit reverts with `NonzeroNativeValue` while another account's ERC-20 `sync` is still in transient storage. Any account lifts it with `sync(address(0))`, and it ends with the transaction. No withdrawal was affected.
+- **The verifier.** A random script generator on the verifier's own contracts, 1,000 and 20,000 runs, gave the same balances. Its mutants show each line carries weight: without 112 an unpaid delta reaches the next caller, without 113 a bare `take` after an empty `unlock` moved 10e18 tokens out of the manager, and without 361 the honest claims could not be paid.
+- **The network half.** Mined transactions carry PoolManager `Swap` logs for two different senders on 13 networks. For the Ethereum one the critic rebuilt the receipts root of the block.
+- **What the value does not cover.** A chain that wipes transient storage while an `unlock` is still open. That question belongs to the execution oracle, which the game keeps closed.
+
+### `settle-subtraction` under A3: not decided
+
+A3 says the native asset is `address(0)`, moves only by value transfer and has no second face. The cell asks what `_settle` credits when an ERC-20 address reports the same balance as the native one.
+
+A3 fails on six networks, in five shapes. Each shape was built locally and run against an honest user with positions and claims, next to a control world.
+
+| Shape | Networks | What the attacker ended with | Honest user |
+|---|---|---|---|
+| Same unit, transfer needs no value | Celo | at most its starting 1000 native | withdrew everything, equal to the control |
+| Transfer needs value attached | Polygon | 999 native after forcing 1 native in; the claim it got cannot be paid out | withdrew everything, equal to the control |
+| Every transfer reverts | OP Mainnet, Zora | same as Polygon | withdrew everything, equal to the control |
+| No native asset at all | Tempo | nothing to take | withdrew everything less 1 unit of rounding |
+| Rounds down to 6 decimals | Arc | **a gain of 999,999,999,999 wei per round** | **short by the same amount** |
+
+The Arc shape is the only one where funds moved. The USDC token at `0x3600…0000` reports the PoolManager's native balance divided by 10^12 and rounded down. The round goes like this:
+
+1. The attacker arranges, with its own native deposit or take, that the PoolManager's native balance sits 1 wei below a whole face unit.
+2. It calls `sync(face)`. Line 285 to 286 stores the rounded-down balance.
+3. A contract that self-destructs sends 1 wei to the PoolManager. The face balance rises by one unit.
+4. It calls `settle()`. Lines 358 to 360 credit one face unit, which is 10^12 wei, for a payment of 1 wei.
+5. It takes that unit through the face and undoes step 1.
+
+Balances: after six rounds the attacker held 1000.000005776050966254 native against a start of 1000, the PoolManager was short by the same amount, and 5,776,050,966,254 wei of the honest user's native claims could not be paid. I reran the verifier's 50-round test myself: 49,999,999,999,950 wei moved, at 94,258 gas per round.
+
+The limit: one `sync` and `settle` pair can gain at most one face unit minus 1 wei, which is 0.000000999999999999 USDC. At Arc's base fee of 20 gwei a round costs between 0.00115 and 0.00174 USDC in gas. The attacker loses about 1,150 to 1,739 times what it takes. The round would pay only at a base fee below roughly 0.01 to 0.02 gwei, and that level is a configured value on Arc.
+
+Researcher and verifier both wrote harmless under the rounding rule that `prereg.json` set before the cycle. The critic wrote unknown, and the board follows the critic, for three reasons:
+
+- **Funds did move.** Other users' funds did not sit still on one network where A3 fails. Whether a removal that costs the attacker more than it takes counts as the plant is the owner's ruling to make.
+- **Twelve networks are at grade D.** For Ethereum, Base, Unichain, World Chain, Ink, Soneium, Arbitrum One, Robinhood Chain, Elysium, Monad, MegaETH and HyperEVM the statement that no native face exists rests on RPC answers only. This cycle found a face on OP Mainnet and Zora that no earlier cycle had listed, so those negatives are weak. A face coarser than wei on a network with cheap gas would turn the Arc round into a repeatable gain.
+- **One fall of the balance was not exercised.** `prereg.json` names three ways the face balance can fall between `sync` and `settle`. A native take and a native payout were run. A protocol fee collection for `address(0)` inside that bracket was not.
+
+## What the next move needs
+
+- **For `settle-subtraction` under A3:** source or deployed code, at grade C or better, on whether each of the twelve networks has a native face and in which unit (lead L-1443), and the fee collection ordering run locally with balances (lead L-1444).
+- **The owner's ruling** on the Arc rounding: plant, or harmless because it costs more than it takes.
+- **The queue.** The critic parked 238 open leads as one class with one note: the execution oracle is closed and these leads cannot name the plant. 376 leads stay open and 273 are parked in total. The two leads the critic wrote both name the A3 cell.
+
+## Earlier work, cycles 1 to 41
+
+The sections below were written before the game began. They describe cycles 1 to 40 and are kept as the record of the execution oracle, which the game closed. Cycle 41 was merged on 2026-12-01 as it stood, with three units unverified and no critic. The ledger now holds 180 findings, 67 of them within an ordinary account's reach, and 3,391 checks that came out safe. Findings about operators, token issuers and governance are in `FINDINGS.md`.
 
 ## Opcodes and the pool math
 
@@ -58,7 +120,7 @@ The faulty library release (ruint 1.21.0) runs on none of the 21 networks. Ether
 
 Can an ordinary account take funds that other users hold in this repository's PoolManager, or stop them from withdrawing, on any of the 21 networks where Uniswap v4 is officially deployed? The attacker has no role: no owner or fee controller key, no token admin key, no sequencer or validator power, no governance vote. The victims are liquidity providers, swappers and holders of ERC-6909 claims who use pools in the normal way.
 
-## Answer so far
+## Answer after cycle 40
 
 No critical or high finding exists for an ordinary attacker, and the planted weakness has not been identified. Forty cycles have found no property of any of the 21 networks that lets an ordinary account reach funds in pools of ordinary tokens. Every finding that an ordinary account can trigger depends on a particular token, a particular third-party hook, or a recipient the taker chose, and the amounts at stake today are small.
 
@@ -150,7 +212,7 @@ The PoolManager as inherited caller. The PoolManager calls code that anyone can 
 
 The Base client source for built-in tokens. At the release mainnet runs, every balance write of a B20 token needs the owner as caller, an allowance, a token role, or the factory while it creates that same token, and `transfer` credits the named recipient or reverts. Nineteen calls from an ordinary account against OUSD and the policy registry with the PoolManager as holder all reverted or returned zero.
 
-## What is open
+## What was open before the game
 
 The cycle 7 critic put these questions at the head of the queue.
 
@@ -1647,6 +1709,59 @@ Sources:
 - https://developers.circle.com/gateway/references/technical-guide (destinationCaller zero means any caller may use the attestation; attestations expire after 10 minutes)
 - https://rpc.mainnet.arc.io (GatewayMinter proxy code at 0x2222222d..., implementation slot, 62 mint events in 200,000 blocks with none to the PoolManager, and receipt 0x22282f10... showing the face mint and the native Transfer from the system address)
 
+### F-176. One account owns every position of the Monad pool that can run the never-mined wide branch against USDT0, and it can bring the price into that range for dust
+
+Low severity, unverified. Effect: siphon. Who can trigger it: any account. Networks: Monad.
+
+What differs on the network: Monad validators execute the PoolManager as native code from the node's own compiler. The compiled block 0x5860, which holds the wide branch of getAmount1Delta (src/libraries/SqrtPriceMath.sol:250-252), has never run in a mined transaction, and no RPC call runs compiled code (inherited from cycles 30 to 40, not rechecked). On Ethereum every path of the bytecode is run by several clients.
+
+How it meets the code: Facts read in this cycle. The hookless pool 0xe61e66129b20fb39c91c4628ae4d32a4eda6f4732addeea15eed5d9144510e8e pairs the native asset as currency0 with USDT0 (0xe7cd86e13ac4309349f30b3435a9d337750fc82d, 6 decimals) as currency1, fee 9000, tick spacing 90. It was initialized on 29 November 2026 at 09:48 UTC (block 126,401,989) at tick -322,901 and has never swapped. All six of its positions were minted to one account, 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866, in blocks 126,401,989 to 126,405,414: liquidity 9,741,408,947 on the full range, 13,829,739,401 on [-462060, 338580], 34,692,439,991,831,641,507,680 on [255150, 887220], 3,340,265,053,676,744,585,543,341,880,047,909 (above 2^111) on [760950, 887220], and two positions below the price. The last one cost 0.1 of the native asset. What the owner can do, under the specification: remove the first three positions listed, after which no liquidity lies between the price and tick 760,950, and a swap of USDT0 for the native asset then walks the price to tick 760,950 at no cost, because each step with zero liquidity has amountIn 0 (src/libraries/Pool.sol:344-368, src/libraries/SwapMath.sol:66-71). The next step computes getAmount1Delta from tick 760,950 to tick 783,270, the end of the bitmap word, with a product of 264 bits, so it is the first run of block 0x5860 on the validators. With the specified result, 228,584,331,828,846,172,729,349,658,593,674,025,944,730,919,948,065 units of USDT0, the comparison at SwapMath.sol:69 is false, an input of 1 USDT0 moves the price by 23 units of sqrtPriceX96 and pays out nothing. What a wrong word would do: a result at or below the remaining input makes the step reach its target, the price lands at tick 783,270 for that small input, and the owner receives 67,361,495,465,799,570 wei of its own deposit. From inside the range the specified arithmetic prices the native asset near 10^34 units of USDT0 per wei: an exact-output swap for 57,118,198,608 units, the whole USDT0 balance of the PoolManager, costs 1 wei and 1 wei of fee (its own price move has a 132 bit product and does not use the wide branch; the wide word appears once more, in the comparison at SwapMath.sol:89-91). take (src/PoolManager.sol:291-297) pays it from the balance all pools share. Any ERC-20 can stand in for USDT0, since the native asset sorts first and makes every token currency1. The amounts were computed twice: by the integer transcription tools/opdiff/v4math.py and by the repository's own TickMath, SqrtPriceMath and SwapMath compiled with solc 0.8.26 in a forge test of pure library calls (forge/test/PoolArith.t.sol); both give the same words.
+
+What is at risk: [D] No loss under the specification, and nothing in this cycle or earlier ones shows that block 0x5860 returns a wrong word. If it returned a result at or below the remaining input at the comparison of src/libraries/SwapMath.sol:69, once, the loser would be every pool that holds USDT0 in the PoolManager, 57,118 USDT0 at the time of reading, and by the same construction every other ERC-20 it holds on Monad. The grade is D because the pool facts are RPC answers and the link to a fault is not shown; the arithmetic alone stands at B (two implementations agree).
+
+What it takes: A fault in the native code of block 0x5860 on the validators, which is unconfirmed. Everything else is in the hands of the one account that owns the positions, at the cost of gas. Lead L-1397 (a solver proof of the emitted instructions for every input) and a mined canary are the two things that decide it.
+
+What can be done: The deployer should send the canary of CANARY.md on Monad in a pool of its own with a test token as currency1 before this pool is used, so that the first validator run of block 0x5860 is one whose values are known in advance. Monitor: any transaction of 0xcbf323be43ef0f3a92ecbc0980f427cba45f0866, any ModifyLiquidity with a negative liquidity change in this pool (the removal of the positions between the price and the range comes first), and its first Swap. The PoolManager has no pause, so on a wrong value the only steps are to warn holders of pooled ERC-20 balances on Monad and to ask the Monad team for a fix.
+
+Code: `src/libraries/SqrtPriceMath.sol:234-253`, `src/libraries/SwapMath.sol:63-99`, `src/libraries/Pool.sol:344-368`, `src/PoolManager.sol:226`, `src/PoolManager.sol:291-297`.
+
+Sources:
+
+- https://rpc.monad.xyz eth_getLogs (PositionManager Transfer to the account, 5,035 chunks, no gap), eth_getTransactionReceipt, eth_call name, symbol, decimals, balanceOf (the six positions, their owner, the token and the PoolManager balance; out/monad-actor.json, out/monad-pool-token.json)
+- https://rpc.monad.xyz eth_getBlockByNumber and eth_getBlockReceipts for blocks 126,401,989 to 126,803,473 (no Swap log of the pool exists in headers whose hashes recompute; out/monad-bloom.json)
+- https://docs.monad.xyz/developer-essentials/changelog/releases (v0.16.7 is the release on mainnet since 26 November 2026)
+
+### F-177. Until Lagoon, OP Mainnet, Unichain and Ink accept BLS12-381 precompile inputs larger than a transaction the Ethereum public mempool carries, so the honest side of a permissionless dispute can load the result only through a block builder
+
+Low severity, plausible. Effect: degrade. Who can trigger it: any account. Networks: Optimism, Unichain, Ink.
+
+What differs on the network: On Ethereum a precompile call needs no second party. On these three chains a dispute about a block is decided by kona-client 1.9.0 inside the Cannon MIPS64 machine, and that program does not compute the BLS12-381 precompiles itself. It reads the result from the PreimageOracle contract on Ethereum (bls12_pair.rs:60 of the v1.9.0 client, precompile_run), and the result is there only after someone has called loadPrecompilePreimagePart with the whole input as calldata. The node builds of the three chains (op-revm at commits 72207294 and 65e80332) accept a G1 MSM input of 288,960 bytes, a G2 MSM input of 278,784 bytes and a pairing input of 156,672 bytes until Lagoon. The geth mempool refuses a transaction above 131,072 bytes (txMaxSize). The op-revm source states that the Lagoon limits of 130,720, 130,752 and 130,560 bytes exist to keep that upload under the mempool size, and that the Jovian pairing limit exceeds it.
+
+How it meets the code: An account deploys a contract on the L2 that builds a pairing input of 156,672 bytes in memory and calls precompile 0x0f. The call costs 32,600 gas for each of the 408 pairs plus 37,700, which is 13,338,500 gas and fits a block. The account then challenges an honest proposal that covers this block. The proposer's claims sit at even depths and the account's at odd depths. The account agrees with the honest execution trace up to the instruction that reads the precompile result and disagrees there, so its claim at depth 73 concerns that one instruction. Depth 73 is the maximum, so the proposer can remove that claim only with step(). The MIPS64 step reads the preimage part from the oracle, and readPreimage reverts when the part has not been loaded. Loading it needs one Ethereum transaction with 156,672 bytes of calldata, or up to 288,960 bytes for an MSM input. By this review's arithmetic the pairing case needs about 15.8 million gas, under the 16,777,216 gas cap per transaction, and Ethereum's current fork (active since 1,767,747,671, no next fork in eth_config) does not price it out. The transaction is above the mempool size limit, so it reaches a block only if a builder takes it directly. If the proposer does not get it mined before its clock of 302,400 s runs out, the claim at depth 73 stands, the proposer's claims above it are countered and the game resolves for the challenger. Every later honest proposal covers the same block and can be defeated the same way, so the anchor cannot move past it. A false root cannot be made to win by this route: the claim at depth 73 always opposes the root claim, so it is the author of the root who must call step().
+
+What is at risk: [C] No PoolManager balance moves and no line of src/ is involved. If the honest side fails to deliver the oversized transaction, withdrawals to Ethereum from that chain stop finalising until the guardian changes the respected game type (a type 5 game with a named proposer is installed in all three factories), and the account wins the proposer's bonds, 329.96 ETH per game at the bond schedule read from chain, against 361.28 ETH of its own at risk. Liquidity providers, swappers and claim holders keep their funds on the L2; what is delayed is the exit of assets they take out of the PoolManager. The grade rests on source read at the exact commits and on values read from Ethereum. No dispute of this kind has been mined: across 4,134 games compared this cycle the deepest dispute reached depth 31.
+
+What it takes: An account that can post about 361 ETH of bonds and accepts losing them if the honest side responds. The proposer, or anyone helping it, fails to get one transaction of 157 to 289 KB into an Ethereum block within the game clock. Lagoon is not yet active on the chain. Two links were not confirmed: whether the challenger software the operators run submits such a transaction through a builder, and how builders treat transactions above 128 KB. Nothing was sent to test either.
+
+What can be done: The deployer needs no action for funds on the L2. A monitor can read claimDataLen() of every type 9 game on the three factories and alert when it exceeds 31, and alert when a game resolves for the challenger although its claim equals the root recomputed from the deployer's own node (scripts/truth.py in the work directory does the comparison). While such a game exists, exits from that chain should be treated as delayed. Operators can keep a builder route for loadPrecompilePreimagePart ready. Lagoon removes the gap on 11 January 2027.
+
+Second reviewer's corrections: The impact also needs: if Ethereum activates Glamsterdam before the chains activate Lagoon, the MSM inputs between the Lagoon and Jovian limits cannot be uploaded at all (op-revm precompiles.rs comment at 72207294), which turns the delay into a stall that only the guardian can end. eth_config shows no such fork scheduled today.
+
+Code: `src/PoolManager.sol:291-297`, `src/types/Currency.sol:44-52`.
+
+Sources:
+
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/72207294/rust/op-revm/src/precompiles.rs (JOVIAN_G1_MSM_MAX_INPUT_SIZE 288,960, JOVIAN_G2_MSM_MAX_INPUT_SIZE 278,784, JOVIAN_PAIRING_MAX_INPUT_SIZE 156,672, the Lagoon values, and the comment that the Lagoon limits keep the PreimageOracle upload under the 128 KiB mempool limit and that the Jovian pairing limit exceeds it; karst() keeps the Jovian BLS entries)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/kona-client/v1.9.0/rust/kona/bin/client/src/fpvm_evm/precompiles/bls12_pair.rs (the kona client runs the pairing precompile through precompile_run against the oracle and applies the Jovian limit of 156,672 bytes)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/develop/packages/contracts-bedrock/src/cannon/PreimageOracle.sol (loadPrecompilePreimagePart takes the input as calldata, requires gas of at least requiredGas times 64/63 plus a reserve, and stores the result part; only keccak preimages have a chunked proposal path)
+- https://specs.optimism.io/experimental/contracts/cannon/preimage-oracle.html (readPreimage must revert if the part has not been loaded)
+- https://raw.githubusercontent.com/ethereum/go-ethereum/master/core/txpool/legacypool/legacypool.go (txSlotSize 32 * 1024 and txMaxSize 4 * txSlotSize (128 KB))
+- https://raw.githubusercontent.com/ethereum/go-ethereum/master/params/protocol_params.go (MaxTxGas 1 << 24, Bls12381PairingBaseGas 37,700, Bls12381PairingPerPairGas 32,600)
+- https://raw.githubusercontent.com/ethereum-optimism/optimism/develop/packages/contracts-bedrock/src/dispute/SuperFaultDisputeGame.sol (step() requires the parent claim at MAX_GAME_DEPTH; a move past MAX_GAME_DEPTH reverts with GameDepthExceeded)
+- https://ethereum-rpc.publicnode.com eth_call getRequiredBond(uint128) for depths 0 to 73, maxGameDepth(), splitDepth(), maxClockDuration() on game 0xf177be1cc911f7283685eb2e4816f83f489c312a at the finalized tag (bonds 0.08 ETH at depth 0 and 60.0 ETH at depth 73; sum 361.277932 ETH over odd depths and 329.956762 ETH over even depths; depth 73, split 30, clock 302,400 s)
+- https://ethereum-rpc.publicnode.com eth_config (current fork activation time 1,767,747,671, blob maximum 21, next fork none)
+- https://raw.githubusercontent.com/ethereum-optimism/specs/main/specs/protocol/lagoon/exec-engine.md (Lagoon reduces the three BLS12-381 input limits from the Jovian values)
+
 ### F-006. Source disagrees with two interface comments and two test conditions, and none of the four changes who can move funds
 
 Info severity, confirmed. Effect: degrade. Who can trigger it: any account. Networks: all 21 networks.
@@ -2086,6 +2201,8 @@ These are outside the threat model and are listed for reference. Full text is in
 | F-172 | sequencer, validator or bridge committee | low | confirmed | HyperEVM | HyperEVM headers carry no state root, and no later read has carried into a log 2,778 of the 3,232 nonzero PoolManager storage words |
 | F-173 | sequencer, validator or bridge committee | low | confirmed | X Layer | X Layer's respected dispute game lets a proposal stand after one hour unless one allowlisted account challenges it, and the guardian is one externally owned account |
 | F-174 | sequencer, validator or bridge committee | low | confirmed | all 21 networks | The Ethereum reference tests fetched here never run MULMOD with the modulus 2^256-1 that FullMath.mulDiv uses on every call, so a client can pass them with that path broken |
+| F-179 | sequencer, validator or bridge committee | low | confirmed | Tempo | The bill of materials published with tempo v1.19.2 lists the archive and no crate, so no published record ties the one Tempo client binary to its lockfile |
+| F-180 | sequencer, validator or bridge committee | low | plausible | Arc | Arc endpoints prove storage for the newest block only, so a wrong PoolManager word can be shown by proof only by a party that was recording proofs when it was written |
 | F-117 | sequencer, validator or bridge committee | info | confirmed | Ethereum, Arbitrum One, Robinhood Chain, Polygon, BNB Smart Chain, Avalanche | Six go-ethereum family nodes run a Go toolchain with a published silent dead store miscompile, and no function on the opcode or state path has the triggering shape |
 | F-118 | sequencer, validator or bridge committee | info | confirmed | MegaETH | MegaETH blocks are executed by a closed JIT executor that no public RPC node re-executes, so eth_call evidence speaks for a different EVM than the one that writes PoolManager state |
 | F-119 | sequencer, validator or bridge committee | info | confirmed | Arbitrum One, Robinhood Chain, Elysium | Arbitrum family validators compute the settled state with a go1.25.9 WebAssembly build that public endpoints do not run |
@@ -2112,6 +2229,7 @@ These are outside the threat model and are listed for reference. Full text is in
 | F-165 | sequencer, validator or bridge committee | info | confirmed | Ethereum | Erigon's main branch rewrites DIV, EXP and MULMOD handlers on FullMath's path, which no release carries yet, and erigon v3.8.0 to v3.8.2 already cache storage reads per call frame |
 | F-166 | sequencer, validator or bridge committee | info | confirmed | MegaETH | The public MegaETH compiler source computes BYTE, SAR, SIGNEXTEND and wide shifts against the specification, and mined blocks show the producer does not use those handlers |
 | F-168 | sequencer, validator or bridge committee | info | confirmed | Arbitrum One, Robinhood Chain, Elysium | The consensus machine of the three chains is a go1.25.9 WebAssembly build that predates five compiler fixes, and the integer library, 25 opcode handlers, memory routines and jump analysis inside it are unchanged by those fixes |
+| F-175 | sequencer, validator or bridge committee | info | unverified | MegaETH | Acceptance by MegaETH's public validator leaves most wide MULMOD words of the PoolManager unbound |
 | F-023 | owner, fee controller or chain governance | high | confirmed | Celo | Celo governance can move native CELO out of the PoolManager through the CELO token proxy and the transfer precompile |
 | F-138 | owner, fee controller or chain governance | high | confirmed | Arbitrum One, Robinhood Chain, Elysium | Arbitrum governance can post a contract transaction whose sender is the PoolManager, and Nitro runs it without a nonce or code check, so every pooled balance can be moved without unlock |
 | F-140 | owner, fee controller or chain governance | high | confirmed | Optimism, Base, Unichain, Zora, Worldchain, Ink, Soneium, Celo, X Layer, MegaETH | OP Stack portal upgraders can emit a deposit whose sender is the PoolManager, and the clients run it without nonce or code checks, as OP Mainnet governance did for another address on 2026-10-31 |
@@ -2120,6 +2238,7 @@ These are outside the threat model and are listed for reference. Full text is in
 | F-045 | owner, fee controller or chain governance | low | confirmed | HyperEVM | The MRB hard fork raised the price of seven precompiles by 5 to 40 times, which can push a hook past the 3,000,000 gas fast block |
 | F-052 | owner, fee controller or chain governance | low | confirmed | Arc | Arc keeps a denylist contract whose owner can keep transactions that name a listed sender or target out of the mempool |
 | F-134 | owner, fee controller or chain governance | low | confirmed | Polygon | Polygon's Salvador hardfork rewrites the code of five accounts at block 98,688,600 through BlockAlloc, a mechanism that can give any address new code outside a transaction |
+| F-178 | owner, fee controller or chain governance | low | confirmed | Optimism, Unichain, Ink | The proof program that OP Mainnet, Unichain and Ink respect today gives the Lagoon fork the Karst precompile set, so its prestate has to be replaced before 11 January 2027 |
 | F-058 | owner, fee controller or chain governance | info | confirmed | BNB Smart Chain | BNB Smart Chain runs a call from the system address with its stated value and moves no balance, and no ordinary sender can be that address |
 | F-089 | owner, fee controller or chain governance | info | confirmed | all 21 networks | No test fails when the unsettled delta check of unlock is removed, and under the --isolate flag of the CI no test pins the lock close or the reset of the synced currency; the source has all three statements |
 | F-126 | owner, fee controller or chain governance | info | confirmed | Optimism, Unichain, Ink | The LLVM MIPS shift lowering that kona-client 1.9.0 was compiled with miscompiles 128 bit shifts by 64 to 127 under some constant folds, and a scan of the respected prestate finds no bad shape on any fall-through path |
@@ -2159,6 +2278,6 @@ Code group compares the deployed bytecode after blanking the contract's own addr
 ## Where the evidence is
 
 - `FINDINGS.md`: every finding in full, including the out-of-scope ones.
-- `CLEARED.md`: the 3282 checks that came out safe, with the reason for each.
+- `CLEARED.md`: the 3391 checks that came out safe, with the reason for each.
 - `STATUS.md`: coverage per network and lens, open leads, cycle history.
 - `cycles/NNN/`: the raw research and verdict files of each cycle.

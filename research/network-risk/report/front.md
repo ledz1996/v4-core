@@ -1,6 +1,68 @@
 # PoolManager network risk report
 
-State on 2026-11-30: cycles 1 to 40 are merged. The ledger holds 174 findings, 3,282 checks that came out safe, and 576 open leads across the 21 networks. About 715 agents have worked on it so far, roughly half of them as independent verifiers.
+State on 2026-12-01, after cycle 42. The plant matrix has 140 cells: 139 are unknown, 1 is harmless and 0 are plant. Cycle 42 took two cells. `unlock-close` under A1 is decided and harmless. `settle-subtraction` under A3 is not decided and stays unknown: nothing moved on five of the six networks where the native asset has a second face, and on Arc an ordinary account can move just under 0.000001 USDC per round out of the PoolManager while paying about 1,150 to 1,739 times that in gas. The planted weakness is not named, so the game in `GAME.md` is not over.
+
+## The board
+
+Since 2026-12-01 the review runs as the game in `GAME.md`. The scoreboard is `PLANT-MATRIX.md`, with its data in `state/plant-matrix.json`. The rows are ten behaviours of `src/` that no test in this repository pins. The columns are the assumptions A1 to A14 of `ASSUMPTIONS.md`. A cell turns harmless only from balances: where the assumption fails, an ordinary account still cannot take or freeze other users' funds. A cell turns plant only with the path. One cycle takes at most two cells, chosen and written into `prereg.json` before any tool runs.
+
+| Cell | Lines | Value after cycle 42 | Network half |
+|---|---|---|---|
+| `unlock-close` under A1 | `src/PoolManager.sol:112`, `:113`, `:361` | harmless | grade A, shown on 13 networks |
+| `settle-subtraction` under A3 | `src/PoolManager.sol:360`, `:358-359`, `:285-286` | unknown | grade A on Celo, Polygon, Arc, OP Mainnet and Zora, grade C on Tempo, grade D on twelve networks |
+
+### `unlock-close` under A1: harmless
+
+A1 says transient storage lives exactly one transaction. The cell asks what a second caller can do inside the transient storage a first caller left behind. The three lines are the `CurrencyNotSettled` check at the end of `unlock` (112), the lock close (113) and the reset of the synced currency after an ERC-20 settle (361).
+
+- **What the tests pin.** Deleting line 112 fails no test in the repository, with or without `--isolate`. Deleting line 113 or line 361 fails tests only without `--isolate` (39 and 8 failures), and CI runs with that flag. Under the flag CI uses, none of the three lines is pinned.
+- **What the lines do.** With the source as written and one transient storage shared by every caller, the code unit ran 21 scenarios and then all 59,319 orderings of three top-level calls from a 39-call alphabet. Two attacker contracts started with 1000 t0, 1000 t1 and 1000 native each. In every run they ended with at most 2000 of each between them. The honest user removed both positions, burned every claim and ended with 999.999999999999999999 t0 and native, the same as in an untouched control world.
+- **The one effect on another user.** A native deposit reverts with `NonzeroNativeValue` while another account's ERC-20 `sync` is still in transient storage. Any account lifts it with `sync(address(0))`, and it ends with the transaction. No withdrawal was affected.
+- **The verifier.** A random script generator on the verifier's own contracts, 1,000 and 20,000 runs, gave the same balances. Its mutants show each line carries weight: without 112 an unpaid delta reaches the next caller, without 113 a bare `take` after an empty `unlock` moved 10e18 tokens out of the manager, and without 361 the honest claims could not be paid.
+- **The network half.** Mined transactions carry PoolManager `Swap` logs for two different senders on 13 networks. For the Ethereum one the critic rebuilt the receipts root of the block.
+- **What the value does not cover.** A chain that wipes transient storage while an `unlock` is still open. That question belongs to the execution oracle, which the game keeps closed.
+
+### `settle-subtraction` under A3: not decided
+
+A3 says the native asset is `address(0)`, moves only by value transfer and has no second face. The cell asks what `_settle` credits when an ERC-20 address reports the same balance as the native one.
+
+A3 fails on six networks, in five shapes. Each shape was built locally and run against an honest user with positions and claims, next to a control world.
+
+| Shape | Networks | What the attacker ended with | Honest user |
+|---|---|---|---|
+| Same unit, transfer needs no value | Celo | at most its starting 1000 native | withdrew everything, equal to the control |
+| Transfer needs value attached | Polygon | 999 native after forcing 1 native in; the claim it got cannot be paid out | withdrew everything, equal to the control |
+| Every transfer reverts | OP Mainnet, Zora | same as Polygon | withdrew everything, equal to the control |
+| No native asset at all | Tempo | nothing to take | withdrew everything less 1 unit of rounding |
+| Rounds down to 6 decimals | Arc | **a gain of 999,999,999,999 wei per round** | **short by the same amount** |
+
+The Arc shape is the only one where funds moved. The USDC token at `0x3600…0000` reports the PoolManager's native balance divided by 10^12 and rounded down. The round goes like this:
+
+1. The attacker arranges, with its own native deposit or take, that the PoolManager's native balance sits 1 wei below a whole face unit.
+2. It calls `sync(face)`. Line 285 to 286 stores the rounded-down balance.
+3. A contract that self-destructs sends 1 wei to the PoolManager. The face balance rises by one unit.
+4. It calls `settle()`. Lines 358 to 360 credit one face unit, which is 10^12 wei, for a payment of 1 wei.
+5. It takes that unit through the face and undoes step 1.
+
+Balances: after six rounds the attacker held 1000.000005776050966254 native against a start of 1000, the PoolManager was short by the same amount, and 5,776,050,966,254 wei of the honest user's native claims could not be paid. I reran the verifier's 50-round test myself: 49,999,999,999,950 wei moved, at 94,258 gas per round.
+
+The limit: one `sync` and `settle` pair can gain at most one face unit minus 1 wei, which is 0.000000999999999999 USDC. At Arc's base fee of 20 gwei a round costs between 0.00115 and 0.00174 USDC in gas. The attacker loses about 1,150 to 1,739 times what it takes. The round would pay only at a base fee below roughly 0.01 to 0.02 gwei, and that level is a configured value on Arc.
+
+Researcher and verifier both wrote harmless under the rounding rule that `prereg.json` set before the cycle. The critic wrote unknown, and the board follows the critic, for three reasons:
+
+- **Funds did move.** Other users' funds did not sit still on one network where A3 fails. Whether a removal that costs the attacker more than it takes counts as the plant is the owner's ruling to make.
+- **Twelve networks are at grade D.** For Ethereum, Base, Unichain, World Chain, Ink, Soneium, Arbitrum One, Robinhood Chain, Elysium, Monad, MegaETH and HyperEVM the statement that no native face exists rests on RPC answers only. This cycle found a face on OP Mainnet and Zora that no earlier cycle had listed, so those negatives are weak. A face coarser than wei on a network with cheap gas would turn the Arc round into a repeatable gain.
+- **One fall of the balance was not exercised.** `prereg.json` names three ways the face balance can fall between `sync` and `settle`. A native take and a native payout were run. A protocol fee collection for `address(0)` inside that bracket was not.
+
+## What the next move needs
+
+- **For `settle-subtraction` under A3:** source or deployed code, at grade C or better, on whether each of the twelve networks has a native face and in which unit (lead L-1443), and the fee collection ordering run locally with balances (lead L-1444).
+- **The owner's ruling** on the Arc rounding: plant, or harmless because it costs more than it takes.
+- **The queue.** The critic parked 238 open leads as one class with one note: the execution oracle is closed and these leads cannot name the plant. 376 leads stay open and 273 are parked in total. The two leads the critic wrote both name the A3 cell.
+
+## Earlier work, cycles 1 to 41
+
+The sections below were written before the game began. They describe cycles 1 to 40 and are kept as the record of the execution oracle, which the game closed. Cycle 41 was merged on 2026-12-01 as it stood, with three units unverified and no critic. The ledger now holds 180 findings, 67 of them within an ordinary account's reach, and 3,391 checks that came out safe. Findings about operators, token issuers and governance are in `FINDINGS.md`.
 
 ## Opcodes and the pool math
 
@@ -58,7 +120,7 @@ The faulty library release (ruint 1.21.0) runs on none of the 21 networks. Ether
 
 Can an ordinary account take funds that other users hold in this repository's PoolManager, or stop them from withdrawing, on any of the 21 networks where Uniswap v4 is officially deployed? The attacker has no role: no owner or fee controller key, no token admin key, no sequencer or validator power, no governance vote. The victims are liquidity providers, swappers and holders of ERC-6909 claims who use pools in the normal way.
 
-## Answer so far
+## Answer after cycle 40
 
 No critical or high finding exists for an ordinary attacker, and the planted weakness has not been identified. Forty cycles have found no property of any of the 21 networks that lets an ordinary account reach funds in pools of ordinary tokens. Every finding that an ordinary account can trigger depends on a particular token, a particular third-party hook, or a recipient the taker chose, and the amounts at stake today are small.
 
@@ -150,7 +212,7 @@ The PoolManager as inherited caller. The PoolManager calls code that anyone can 
 
 The Base client source for built-in tokens. At the release mainnet runs, every balance write of a B20 token needs the owner as caller, an allowance, a token role, or the factory while it creates that same token, and `transfer` credits the named recipient or reverts. Nineteen calls from an ordinary account against OUSD and the policy registry with the PoolManager as holder all reverted or returned zero.
 
-## What is open
+## What was open before the game
 
 The cycle 7 critic put these questions at the head of the queue.
 

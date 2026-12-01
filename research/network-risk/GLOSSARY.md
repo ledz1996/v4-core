@@ -1,6 +1,6 @@
 # Glossary
 
-Terms used in this review, after cycle 40. Generated from `state/glossary.json` by `tools/glossary.py`; edit the JSON, not this file.
+Terms used in this review, after cycle 42. Generated from `state/glossary.json` by `tools/glossary.py`; edit the JSON, not this file.
 
 ## How the review works
 
