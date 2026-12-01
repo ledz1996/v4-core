@@ -19,7 +19,7 @@ def rec(name, res, secs, expect):
     RES.append(dict(query=name, result=str(res), expected=expect, ok=ok, seconds=round(secs, 2)))
     print(f"{name:70s} {str(res):8s} expect {expect:6s} {'OK' if ok else '<<< MISMATCH'} {secs:.1f}s", flush=True)
 
-def solve(name, constraints, expect, timeout_ms=1_800_000):
+def solve(name, constraints, expect, timeout_ms=900_000):
     s = SolverFor("QF_BV")
     s.set("timeout", timeout_ms)
     s.add(*constraints)
@@ -155,14 +155,8 @@ def partB(W=256):
     flip = UDiv(zero - tw, tw) + one
     solve("B3c W=256 flip == 2^256/twos (mod 2^256)", [ULT(kk, BitVecVal(W, W)), flip != (one << (BitVecVal(W, W) - kk))], "unsat")
     solve("B3c NEG[no +1]", [ULT(kk, BitVecVal(W, W)), UDiv(zero - tw, tw) != (one << (BitVecVal(W, W) - kk))], "sat")
-    # B3d: (lo/twos) | (hi*flip) == low word of [hi lo] / twos, for twos = 1<<k, any [hi lo]
-    #      (division of the 512-bit value is exact here since twos | d | (P - r); the identity holds regardless)
-    X = Concat(hi_, lo_)
-    XX = LShR(X, ZeroExt(W, kk))
-    got = UDiv(lo_, tw) | (hi_ * flip)
-    solve("B3d W=256 prod0/twos | prod1*flip == ([prod1 prod0]/twos) mod 2^256",
-          [ULT(kk, BitVecVal(W, W)), got != Extract(W - 1, 0, XX)], "unsat")
-    solve("B3d NEG[flip without +1]", [ULT(kk, BitVecVal(W, W)), (UDiv(lo_, tw) | (hi_ * UDiv(zero - tw, tw))) != Extract(W - 1, 0, XX)], "sat")
+    # B3d is proved by partB3d_enum (case split on k): the symbolic-k form of the same query ran >25 min
+    # without an answer in this cycle and was dropped.
     # B3e: high word of [hi lo]/twos is hi/twos; it is 0 when the quotient (P-r)/d < 2^W ... recorded in RESULT.md (hand step)
 
 def partB_newton():
@@ -204,11 +198,35 @@ def partB_newton():
     s.add(X == q * dd + 1, dd * inv == 1 + t_ * M, X * inv != q + q * t_ * M)
     t = time.time(); r = s.check(); rec("B5 NEG[inexact division: X=q*dd+1]", r, time.time() - t, "sat")
 
+def partB3d_enum(W=256, fault=None):
+    """B3d by case split on the exponent k of twos = 2^k (k = 0..W-1): for each concrete k the 256-bit UDIVs and
+    the MUL by flip have a constant operand. Proves (prod0/twos) | (prod1*flip) == low word of [prod1 prod0] >> k."""
+    hi_, lo_ = BitVecs("hi lo", W)
+    one = BitVecVal(1, W); zero = BitVecVal(0, W)
+    t0 = time.time(); worst = None
+    for k in range(W):
+        tw = BitVecVal(1 << k, W)
+        flip = UDiv(zero - tw, tw) + (one if fault != "flip_no_plus1" else zero)
+        got = UDiv(lo_, tw) | (hi_ * flip)
+        want = Extract(W - 1, 0, LShR(Concat(hi_, lo_), BitVecVal(k, 2 * W)))
+        s = SolverFor("QF_BV"); s.set("timeout", 120000); s.add(got != want)
+        r = s.check()
+        if r != unsat:
+            worst = (k, str(r)); break
+    res = "unsat" if worst is None else "sat" if worst[1] == "sat" else "unknown"
+    rec(f"B3d W=256 enum k=0..255 prod0/twos|prod1*flip == ([p1 p0]>>k) low {fault or ''}" + (f" first k={worst[0]}" if worst else ""),
+        res, time.time() - t0, "sat" if fault else "unsat")
+
 if __name__ == "__main__":
+    if "N" in sys.argv[1:]:
+        partB_newton(); json.dump(RES, open("fullmath_newton.json", "w"), indent=1); sys.exit(0)
+    if "B3d" in sys.argv[1:]:
+        partB3d_enum(); partB3d_enum(fault="flip_no_plus1")
+        json.dump(RES, open("fullmath_B3d_enum.json", "w"), indent=1); sys.exit(0)
     args = sys.argv[1:]
     widths = [int(w) for w in args if w.isdigit()]
     if "B" in args or not args:
-        partB(); partB_newton()
+        partB()
     for W in (widths or ([8, 16, 32, 64] if not args else [])):
         partA(W)
     out = "fullmath_results.json"

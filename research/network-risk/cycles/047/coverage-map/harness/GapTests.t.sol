@@ -29,7 +29,9 @@ contract GapTests is Test, Deployers {
         Actions[] memory a = new Actions[](1);
         bytes[] memory p = new bytes[](1);
         a[0] = Actions.TAKE;
-        p[0] = abi.encode(currency0, address(this), int128(1e18));
+        uint256 amt = currency0.balanceOf(address(manager)) / 2;
+        assertGt(amt, 0);
+        p[0] = abi.encode(currency0, address(this), int128(int256(amt)));
         uint256 before = currency0.balanceOf(address(this));
         vm.expectRevert(IPoolManager.CurrencyNotSettled.selector);
         actionsRouter.executeActions(a, p);
@@ -64,10 +66,9 @@ contract GapTests is Test, Deployers {
 
     // G5: fees owed must round down (kills Position.sol:94 rounding inversion)
     function test_gap_feesRoundDown(uint256 growth, uint128 liq) public {
-        liq = uint128(bound(liq, 1, type(uint128).max)); growth = bound(growth, 1, type(uint160).max);
+        uint128 L = uint128(bound(liq, 1, 1 << 126)); growth = bound(growth, 1, type(uint160).max);
         PositionHolder h = new PositionHolder();
-        h.update(int128(int256(uint256(liq >> 1) + 1)), 0, 0);
-        uint128 L = uint128(uint256(liq >> 1) + 1);
+        h.update(int128(L), 0, 0);
         (uint256 f0,) = h.update(0, growth, growth);
         assertEq(f0, FullMath.mulDiv(growth, L, 1 << 128));
     }

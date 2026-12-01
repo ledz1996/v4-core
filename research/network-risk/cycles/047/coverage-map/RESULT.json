@@ -1,0 +1,357 @@
+{
+ "unit": "coverage-map",
+ "cycle": 47,
+ "headline": "No break of the four invariants on unmodified src/. Test-suite blind spots on money paths: CurrencyNotSettled never asserted (K003), double settle after one sync (K128, iso), re-lock within the same transaction (K124, iso), fee growth at tickCurrent==tickUpper (K061), LP-withdrawal and fee rounding (K091/K093/K095). Each closed by a gap test that passes on src (debug+default, noiso+iso) and fails on the mutant.",
+ "result_md": "RESULT.md (same content, prose)",
+ "money_path_survivors": [
+  {
+   "id": "K003",
+   "file": "src/PoolManager.sol",
+   "line": 112,
+   "original": "if (NonzeroDeltaCount.read() != 0) CurrencyNotSettled.selector.revertWith();",
+   "mutated": "(line(s) deleted)",
+   "verdict": "survivor(noiso,iso)",
+   "consequence": "If NonzeroDeltaCount.read() returned 0 with open debits, an ordinary account could take() every currency the PoolManager holds inside one unlock and leave without settling (invariants 1-3).",
+   "network_mechanism": "A transient-storage implementation where the PoolManager's TSTORE made inside a nested call (take/settle frames) is not visible to the outer unlock() frame's TLOAD, or a dropped TSTORE (catalog M3-TSTORE says TSTORE/TLOAD execute on all 21 chains; per-frame scoping was not observed there).",
+   "gap_test": "test_gap_takeWithoutSettle_reverts",
+   "runs": {
+    "debug_noiso": "survived",
+    "debug_iso": "survived",
+    "default_noiso": "survived",
+    "default_iso": "survived"
+   }
+  },
+  {
+   "id": "K128",
+   "file": "src/PoolManager.sol",
+   "line": 361,
+   "original": "CurrencyReserves.resetCurrency();",
+   "mutated": "(line(s) deleted)",
+   "verdict": "survivor(iso)",
+   "consequence": "If the synced currency were not cleared after settle(), an ordinary account could call settle() twice after one sync+transfer and be credited twice, then take the second credit out of other users' funds (invariants 1,2).",
+   "network_mechanism": "A dropped or reverted-but-kept TSTORE of 0 to CURRENCY_SLOT (catalog M3-TSTORE); the repository's tests notice the missing reset only through state leaking between top-level calls, which --isolate (real transaction boundaries) removes.",
+   "gap_test": "test_gap_doubleSettle_creditsOnce",
+   "runs": {
+    "debug_noiso": "killed",
+    "debug_iso": "survived",
+    "default_noiso": "killed",
+    "default_iso": "survived"
+   }
+  },
+  {
+   "id": "K124",
+   "file": "src/PoolManager.sol",
+   "line": 113,
+   "original": "Lock.lock();",
+   "mutated": "(line(s) deleted)",
+   "verdict": "survivor(iso)",
+   "consequence": "If the lock were not re-set when unlock() returns, later code in the same transaction (another user's userOp in an ERC-4337 bundle, a Tempo 0x76 batch call, an Arc CallFrom multicall) could call take/mint/modifyLiquidity outside any callback; NonzeroDeltaCount is never checked again, so debits would never be enforced (invariants 1-4).",
+   "network_mechanism": "Several unrelated users' calls in one transaction sharing transient storage: catalog M3-4337 (EntryPoint v0.7 on all 21 chains), M3-TEMPO-0x76, M3-ARC-CALLFROM; with the lock write present in src the check holds, the tests only prove it across transactions.",
+   "gap_test": "test_gap_lockedAfterUnlock_sameTx",
+   "runs": {
+    "debug_noiso": "killed",
+    "debug_iso": "survived",
+    "default_noiso": "killed",
+    "default_iso": "survived"
+   }
+  },
+  {
+   "id": "K061",
+   "file": "src/libraries/Pool.sol",
+   "line": 501,
+   "original": "} else if (tickCurrent >= tickUpper) {",
+   "mutated": "} else if (tickCurrent > tickUpper) {",
+   "verdict": "survivor(noiso)",
+   "consequence": "If getFeeGrowthInside treated tickCurrent == tickUpper as in range, an ordinary account holding a position whose upper tick equals the current tick would collect the whole fee growth (the negative control paid it the full 1e18 donation) owed to in-range LPs (invariants 1,2).",
+   "network_mechanism": "None needed (pure math); no network mechanism in the catalog changes signed int24 comparison.",
+   "gap_test": "test_gap_outOfRangeAtUpperEarnsNothing",
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "survived"
+   }
+  },
+  {
+   "id": "K091",
+   "file": "src/libraries/SqrtPriceMath.sol",
+   "line": 268,
+   "original": "? getAmount0Delta(sqrtPriceAX96, sqrtPriceBX96, uint128(-liquidity), false).toInt256()",
+   "mutated": "? getAmount0Delta(sqrtPriceAX96, sqrtPriceBX96, uint128(-liquidity), true).toInt256()",
+   "verdict": "survivor(noiso)",
+   "consequence": "If liquidity removal rounded amount0 up, each add/remove cycle could extract up to 1 wei of currency0 more than deposited, so the last LP could be short (invariants 2,3); profitable only where gas is near free.",
+   "network_mechanism": "None changes the rounding; the dust only matters with very cheap gas or gas sponsorship (catalog M5-GAS-CAPS, M3-TEMPO-0x76 fee payer).",
+   "gap_test": "test_gap_removeRoundsDown",
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "survived"
+   }
+  },
+  {
+   "id": "K093",
+   "file": "src/libraries/SqrtPriceMath.sol",
+   "line": 285,
+   "original": "? getAmount1Delta(sqrtPriceAX96, sqrtPriceBX96, uint128(-liquidity), false).toInt256()",
+   "mutated": "? getAmount1Delta(sqrtPriceAX96, sqrtPriceBX96, uint128(-liquidity), true).toInt256()",
+   "verdict": "survivor(noiso)",
+   "consequence": "Same as K091 for currency1 (getAmount1Delta for negative liquidity rounded up).",
+   "network_mechanism": "As K091.",
+   "gap_test": "test_gap_removeRoundsDown",
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "survived"
+   }
+  },
+  {
+   "id": "K095",
+   "file": "src/libraries/Position.sol",
+   "line": 94,
+   "original": "FullMath.mulDiv(feeGrowthInside0X128 - self.feeGrowthInside0LastX128, liquidity, FixedPoint128.Q128);",
+   "mutated": "FullMath.mulDivRoundingUp(feeGrowthInside0X128 - self.feeGrowthInside0LastX128, liquidity, FixedPoint128.Q128);",
+   "verdict": "invalid",
+   "consequence": "If fees owed rounded up, every poke could pay an LP up to 1 wei more than accrued, eroding other users' balances (invariant 2). Under the default profile this mutant does not compile (stack too deep), so it is recorded as invalid there.",
+   "network_mechanism": "As K091.",
+   "gap_test": "test_gap_feesRoundDown",
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "invalid"
+   }
+  },
+  {
+   "id": "K083",
+   "file": "src/libraries/SqrtPriceMath.sol",
+   "line": 208,
+   "original": "? UnsafeMath.divRoundingUp(FullMath.mulDivRoundingUp(numerator1, numerator2, sqrtPriceBX96), sqrtPriceAX96)",
+   "mutated": "? UnsafeMath.divRoundingUp(FullMath.mulDiv(numerator1, numerator2, sqrtPriceBX96), sqrtPriceAX96)",
+   "verdict": "survivor(noiso)",
+   "consequence": "Inner rounding of getAmount0Delta(roundUp=true) weakened: a swapper or LP depositing currency0 could pay up to 1 wei less than the price requires (invariant 2, dust).",
+   "network_mechanism": "As K091.",
+   "gap_test": null,
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "survived"
+   }
+  },
+  {
+   "id": "K089",
+   "file": "src/libraries/SqrtPriceMath.sol",
+   "line": 105,
+   "original": ": FullMath.mulDivRoundingUp(amount, FixedPoint96.Q96, liquidity)",
+   "mutated": ": FullMath.mulDiv(amount, FixedPoint96.Q96, liquidity)",
+   "verdict": "survivor(noiso)",
+   "consequence": "getNextSqrtPriceFromAmount1RoundingDown subtract path for amount > uint160.max rounded down instead of up: exact-output zeroForOne swaps with huge currency1 output could move the price less than required (dust); reachable only for amounts above 2^160.",
+   "network_mechanism": "None.",
+   "gap_test": null,
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "survived"
+   }
+  },
+  {
+   "id": "K066",
+   "file": "src/libraries/SwapMath.sol",
+   "line": 91,
+   "original": "if (uint256(amountRemaining) >= amountOut) {",
+   "mutated": "if (uint256(amountRemaining) > amountOut) {",
+   "verdict": "survivor(noiso)",
+   "consequence": "Exact-output step at amountRemaining == amountOut would recompute the next price from output instead of using the target; the price rounding differs by at most the rounding of getNextSqrtPriceFromOutput (no exploit shown).",
+   "network_mechanism": "None.",
+   "gap_test": null,
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "survived"
+   }
+  },
+  {
+   "id": "K032",
+   "file": "src/libraries/Pool.sol",
+   "line": 170,
+   "original": "if (state.liquidityGrossAfterUpper > maxLiquidityPerTick) { \\n TickLiquidityOverflow.selector.revertWith(tickUpper); \\n }",
+   "mutated": "(line(s) deleted)",
+   "verdict": "survivor(noiso)",
+   "consequence": "Without the upper-tick liquidityGross cap, an ordinary account could push one tick's gross liquidity above maxLiquidityPerTick by stacking positions sharing that upper tick, risking uint128 overflow of pool liquidity on crossing and reverting swaps across it (liveness, invariant 3 for swappers; LPs can still remove).",
+   "network_mechanism": "None.",
+   "gap_test": null,
+   "runs": {
+    "debug_noiso": "survived",
+    "default_noiso": "survived"
+   }
+  }
+ ],
+ "gap_negative_controls": {
+  "K003_noiso": {
+   "test": "test_gap_takeWithoutSettle_reverts",
+   "rc": 1,
+   "result": "[FAIL: next call did not revert as expected] test_gap_takeWithoutSettle_reverts() (gas: 47159)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_takeWithoutSettle_reverts"
+  },
+  "K003_iso": {
+   "test": "test_gap_takeWithoutSettle_reverts",
+   "rc": 1,
+   "result": "[FAIL: next call did not revert as expected] test_gap_takeWithoutSettle_reverts() (gas: 83651)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_takeWithoutSettle_reverts --isolate"
+  },
+  "K128_noiso": {
+   "test": "test_gap_doubleSettle_creditsOnce",
+   "rc": 1,
+   "result": "[FAIL: NonzeroNativeValue()] setUp() (gas: 0)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_doubleSettle_creditsOnce"
+  },
+  "K128_iso": {
+   "test": "test_gap_doubleSettle_creditsOnce",
+   "rc": 1,
+   "result": "[FAIL: Error != expected error: delta value incorrect: 2000000000000000000 != 1000000000000000000 != CurrencyNotSettled()] test_gap_doubleSettle_creditsOnce() (gas: 123862)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_doubleSettle_creditsOnce --isolate"
+  },
+  "K124_noiso": {
+   "test": "test_gap_lockedAfterUnlock_sameTx",
+   "rc": 1,
+   "result": "[FAIL: AlreadyUnlocked()] setUp() (gas: 0)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_lockedAfterUnlock_sameTx"
+  },
+  "K124_iso": {
+   "test": "test_gap_lockedAfterUnlock_sameTx",
+   "rc": 1,
+   "result": "[FAIL: still unlocked after unlock() returned] test_gap_lockedAfterUnlock_sameTx() (gas: 368702)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_lockedAfterUnlock_sameTx --isolate"
+  },
+  "K091_noiso": {
+   "test": "test_gap_removeRoundsDown",
+   "rc": 1,
+   "result": "[FAIL: assertion failed: 97596405290794 != 97596405290793; counterexample: calldata=0x79168428ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe07940fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa0000000000000000000000000000000000000000000000000000000000001cdb args=[-206611",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_removeRoundsDown"
+  },
+  "K091_iso": {
+   "test": "test_gap_removeRoundsDown",
+   "rc": 1,
+   "result": "[FAIL: assertion failed: 97596405290794 != 97596405290793; counterexample: calldata=0x79168428ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe07940fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa0000000000000000000000000000000000000000000000000000000000001cdb args=[-206611",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_removeRoundsDown --isolate"
+  },
+  "K093_noiso": {
+   "test": "test_gap_removeRoundsDown",
+   "rc": 1,
+   "result": "[FAIL: assertion failed: 7385 != 7384; counterexample: calldata=0x79168428ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe07940fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa0000000000000000000000000000000000000000000000000000000000001cdb args=[-2066112 [-2.066e6], -6, 73",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_removeRoundsDown"
+  },
+  "K093_iso": {
+   "test": "test_gap_removeRoundsDown",
+   "rc": 1,
+   "result": "[FAIL: assertion failed: 7385 != 7384; counterexample: calldata=0x79168428ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe07940fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa0000000000000000000000000000000000000000000000000000000000001cdb args=[-2066112 [-2.066e6], -6, 73",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_removeRoundsDown --isolate"
+  },
+  "K095_noiso": {
+   "test": "test_gap_feesRoundDown",
+   "rc": 1,
+   "result": "[FAIL: assertion failed: 743377766658276287412562049337472658032223 != 743377766658276287412562049337472658032222; counterexample: calldata=0xb881b4aa000011e14d3105b107002be68eb3146deadea8df8969f122dbafb61d5d5f86c00000000000000000000000000000000000000f4f1c5ea10fecc8c5367cf44366 args=[123403805108583",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_feesRoundDown"
+  },
+  "K095_iso": {
+   "test": "test_gap_feesRoundDown",
+   "rc": 1,
+   "result": "[FAIL: assertion failed: 743377766658276287412562049337472658032223 != 743377766658276287412562049337472658032222; counterexample: calldata=0xb881b4aa000011e14d3105b107002be68eb3146deadea8df8969f122dbafb61d5d5f86c00000000000000000000000000000000000000f4f1c5ea10fecc8c5367cf44366 args=[123403805108583",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_feesRoundDown --isolate"
+  },
+  "K061_noiso": {
+   "test": "test_gap_outOfRangeAtUpperEarnsNothing",
+   "rc": 1,
+   "result": "[FAIL: fees0 to out-of-range LP: 1000000000000000000 != 0] test_gap_outOfRangeAtUpperEarnsNothing() (gas: 372110)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_outOfRangeAtUpperEarnsNothing"
+  },
+  "K061_iso": {
+   "test": "test_gap_outOfRangeAtUpperEarnsNothing",
+   "rc": 1,
+   "result": "[FAIL: fees0 to out-of-range LP: 1000000000000000000 != 0] test_gap_outOfRangeAtUpperEarnsNothing() (gas: 515686)",
+   "cmd": "FOUNDRY_PROFILE=debug FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol --match-test test_gap_outOfRangeAtUpperEarnsNothing --isolate"
+  }
+ },
+ "gap_tests_on_unmodified_src": [
+  "[PASS] test_gap_doubleSettle_creditsOnce() (gas: 65876)",
+  "[PASS] test_gap_feesRoundDown(uint256,uint128) (runs: 1001, \u03bc: 202782, ~: 202619)",
+  "[PASS] test_gap_lockedAfterUnlock_sameTx() (gas: 324577)",
+  "[PASS] test_gap_outOfRangeAtUpperEarnsNothing() (gas: 308733)",
+  "[PASS] test_gap_removeRoundsDown(int24,int24,uint128) (runs: 1000, \u03bc: 14439, ~: 14275)",
+  "[PASS] test_gap_takeWithoutSettle_reverts() (gas: 46333)",
+  "Suite result: ok. 6 passed; 0 failed; 0 skipped; finished in 73.09ms (109.62ms CPU time)",
+  "[PASS] test_gap_doubleSettle_creditsOnce() (gas: 121140)",
+  "[PASS] test_gap_feesRoundDown(uint256,uint128) (runs: 1001, \u03bc: 314409, ~: 314291)",
+  "[PASS] test_gap_lockedAfterUnlock_sameTx() (gas: 421861)",
+  "[PASS] test_gap_outOfRangeAtUpperEarnsNothing() (gas: 437109)",
+  "[PASS] test_gap_removeRoundsDown(int24,int24,uint128) (runs: 1000, \u03bc: 26943, ~: 26786)",
+  "[PASS] test_gap_takeWithoutSettle_reverts() (gas: 89825)",
+  "Suite result: ok. 6 passed; 0 failed; 0 skipped; finished in 82.68ms (149.08ms CPU time)",
+  "debug profile: 6/6 pass noiso and iso"
+ ],
+ "uncovered_money_branches": [
+  {
+   "file": "src/PoolManager.sol",
+   "line": 112,
+   "text": "if (NonzeroDeltaCount.read() != 0) CurrencyNotSettled.selector.revertWith();",
+   "note": "true branch never taken; no test expects CurrencyNotSettled (grep of test/ finds none); mutant K003 survives"
+  },
+  {
+   "file": "src/PoolManager.sol",
+   "line": 126,
+   "text": "if (!key.hooks.isValidHookAddress(key.fee)) Hooks.HookAddressNotValid...",
+   "note": "revert branch never taken via initialize; K007 survives; attacker-hook only"
+  },
+  {
+   "file": "src/libraries/Hooks.sol",
+   "line": 166,
+   "text": "if (result.length != 64) InvalidHookResponse",
+   "note": "K024 survives; attacker-hook only"
+  },
+  {
+   "file": "src/libraries/Hooks.sol",
+   "line": 259,
+   "text": "if (result.length != 96) InvalidHookResponse",
+   "note": "K025 survives; attacker-hook only"
+  },
+  {
+   "file": "src/libraries/Pool.sol",
+   "line": 170,
+   "text": "if (state.liquidityGrossAfterUpper > maxLiquidityPerTick)",
+   "note": "K032 survives"
+  },
+  {
+   "file": "src/PoolManager.sol",
+   "line": 392,
+   "text": "function _isUnlocked() ...",
+   "note": "dead code: never called (ProtocolFees declares but does not use it)"
+  }
+ ],
+ "totals": {
+  "mutants": 136,
+  "debug_runs": 170,
+  "default_runs": 35,
+  "verdicts": {
+   "killed": 105,
+   "survivor_noiso": 26,
+   "survivor_noiso_iso": 2,
+   "survivor_iso_only": 2,
+   "invalid_default": 1
+  }
+ },
+ "rebuilt": [
+  "coverage (both modes)",
+  "coverage.json",
+  "all mutant runs (debug and default)",
+  "gap tests"
+ ],
+ "checked_and_kept": [
+  "cycle 45 harness/spec.py (anchors re-read, trimmed, extended -> myspec.py)",
+  "cycle 45 harness/cov2json.py (adapted)"
+ ],
+ "deviation": "ran `git status --short src test` once (reads git index, no history); later restore checks use cmp",
+ "residual": [
+  "per-frame transient-storage scoping / dropped TSTORE on any of 21 networks not tested here (needed for K003/K124/K128 to matter)",
+  "no gap tests for K083, K089, K066, K032",
+  "rounding survivors are <=1 wei per operation; no profitable loop shown"
+ ],
+ "commands": [
+  "cd tree && forge coverage --ir-minimum --report lcov [--isolate] --no-match-test test_fuzz_getTickAtSqrtPrice_getSqrtPriceAtTick_relation",
+  "python3 -I harness/myrun.py ../tree2 ../results/mutants_debug.json debug run \"\" noiso,iso",
+  "python3 -I harness/myrun.py ../tree2 ../results/mutants_default.json default run \"<survivors>\" noiso,iso",
+  "python3 -I harness/merge.py",
+  "cd tree && [FOUNDRY_PROFILE=debug] FOUNDRY_FUZZ_RUNS=1000 FOUNDRY_FUZZ_SEED=0x4444 forge test --match-path test/GapTests.t.sol [--isolate]",
+  "python3 -I harness/negctl.py"
+ ],
+ "seeds": "FOUNDRY_FUZZ_SEED=0x4444, FOUNDRY_FUZZ_RUNS=1000"
+}
