@@ -43,6 +43,10 @@ MUTANTS = {
         "paid = msg.value;", "paid = msg.value * 2;"),
     "M14_clear_wrong_sign": ("PoolManager.sol",
         "_accountDelta(currency, -(amountDelta), msg.sender);", "_accountDelta(currency, amountDelta - amountDelta, msg.sender); NonzeroDeltaCount.decrement();"),
+    # face-specific control: harmless on a plain EVM, double-counts on a network whose native asset has an ERC-20 face
+    "M15_settle_credits_msgvalue_as_native_too": ("PoolManager.sol",
+        "if (msg.value > 0) NonzeroNativeValue.selector.revertWith();",
+        "if (msg.value > 0) _accountDelta(CurrencyLibrary.ADDRESS_ZERO, msg.value.toInt128(), recipient);"),
 }
 
 
@@ -74,7 +78,10 @@ def main():
         rc, out = run("forge build 2>&1 | tail -3", MT, timeout=1800)
         res = {"file": f, "build_s": round(time.time() - t0)}
         caught = None
-        for cfg in ([dict(MODEL="0", PFEE="1", NOSEED="1")] if os.environ.get("NOSEED") else [dict(MODEL="0", PFEE="1"), dict(MODEL="1", PFEE="1")]):
+        cfgs = [dict(MODEL="0", PFEE="1", NOSEED="1")] if os.environ.get("NOSEED") else [dict(MODEL="0", PFEE="1"), dict(MODEL="1", PFEE="1")]
+        if os.environ.get("MODELS"):
+            cfgs = [dict(MODEL=x, PFEE="1") for x in os.environ["MODELS"].split(",")]
+        for cfg in cfgs:
             shutil.rmtree(os.path.join(MT, "cache", "invariant"), ignore_errors=True)
             env = dict(cfg, FOUNDRY_INVARIANT_RUNS=os.environ.get("MRUNS", "200"), FOUNDRY_INVARIANT_DEPTH="50")
             t0 = time.time()
@@ -88,7 +95,8 @@ def main():
             }
             if m:
                 caught = m.group(1)[:300]
-                break
+                if not os.environ.get("ALLCFG"):
+                    break
         res["caught"] = caught
         results[mid] = res
         print(mid, json.dumps(res), flush=True)

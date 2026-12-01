@@ -10,7 +10,9 @@ RECIP='0x1111111111111111111111111111111111111111'
 _ctx=ssl.create_default_context(cafile='/root/.ccr/ca-bundle.crt')
 _last={}
 BLOCKED={}
-def rpc(cid,method,params,tag=None,pace=0.8,timeout=60):
+PACE={8453:3.0,4663:3.0}
+def rpc(cid,method,params,tag=None,pace=None,timeout=60):
+    pace=PACE.get(cid,0.8) if pace is None else pace
     url=NET[cid]['rpc']
     if (cid,method) in BLOCKED: return {'error':'blocked-earlier:'+BLOCKED[(cid,method)]}
     dt=time.time()-_last.get(cid,0)
@@ -97,8 +99,10 @@ def parse(r,nmisc):
     d['misc']=[dict(zip(('ok','rds','bal_before','bal_after'),g(4))) for _ in range(nmisc)]
     return d
 def bal_concl(ok,rds,word,size):
-    # Solidity high-level call returning uint256: needs success and >=32 bytes returned (size==0 -> revert)
-    return word if (ok and rds>=32 and size>0) else None
+    # Solidity 0.8.26 high-level call with return data: extcodesize check is skipped, the ABI decoder needs
+    # success and >=32 bytes (pinned by test/CurrencyProbe.t.sol: precompile 0x04/0x02 return a word, 0x01 and
+    # code-less addresses revert). Rebuilt in cycle 47: the draft rule also required size>0, which is wrong for precompiles.
+    return word if (ok and rds>=32) else None
 def xfer_success(ok,rds,word):
     # Currency.transfer: call ok and ((word==1 and rds>31) or rds==0)
     return bool(ok and ((word==1 and rds>31) or rds==0))

@@ -41,7 +41,13 @@ contract Handler is Test {
         pfee = p;
     }
 
+    function _repair() internal {
+        address f = R.face();
+        if (f != address(0)) NativeFace(payable(f)).repair();
+    }
+
     function _after() internal {
+        _repair();
         R.noteCall();
     }
 
@@ -144,6 +150,7 @@ contract Handler is Test {
     function _unlock(Op[] memory ops) internal {
         if (atk.startUnlock(ops)) unlockOk++;
         else unlockFail++;
+        _repair();
     }
 
     function attack(Op[] calldata ops) public {
@@ -176,6 +183,7 @@ contract Handler is Test {
     function bundle(Op[] calldata ops, Op calldata tail, uint8 honestKind, uint256 seed) public {
         _unlock(ops);
         atk.direct(tail);
+        _repair();
         uint8 hk = honestKind % 5;
         if (hk == 0) honestSwap(uint8(seed), seed % 3 == 0, seed % 5 < 3, seed >> 8);
         else if (hk == 1) honestAdd(uint8(seed), uint8(seed >> 8), seed >> 16);
@@ -198,6 +206,7 @@ contract Handler is Test {
                 _unlock(one);
             } else if (who == 1) {
                 atk.direct(op);
+                _repair();
             } else if (who == 2) {
                 uint8 hk = op.i % 5;
                 uint256 seed = op.x;
@@ -209,6 +218,7 @@ contract Handler is Test {
             } else if (who == 3 && eoa != address(0)) {
                 vm.prank(eoa, eoa);
                 Engine(payable(eoa)).direct(op);
+                _repair();
             } else {
                 Op[] memory two = new Op[](2);
                 two[0] = op;
@@ -379,7 +389,8 @@ contract InvariantsTest is Test {
 
         // ---------------------------------------------------------------- environment models
         if (model >= 1 && model <= 4) {
-            NativeFace F = new NativeFace(uint8(model));
+            NativeFace F = new NativeFace(uint8(model), address(pm));
+            vm.deal(address(F), F.RESERVE());
             R.addCur(Currency.wrap(address(F)));
             R.setFace(address(F), model == 4 ? 0 : (model == 2 ? 1e12 : 1));
             _init(_key(address(F), address(A0), 3000, 60, address(0)));

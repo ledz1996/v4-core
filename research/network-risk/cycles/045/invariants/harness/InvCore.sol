@@ -384,6 +384,13 @@ contract Engine is IUnlockCallback, ITokenCallback {
         hFee = uint24(k % 3 == 0 ? 0 : (k % 3 == 1 ? (0x400000 | ((x >> 200) % 1_000_001)) : ((x >> 200) % 0x800000)));
     }
 
+    /// native-face model: the face asks the payer to send native with a real call
+    function facePay(uint256 w) external {
+        require(msg.sender == R.face(), "face");
+        (bool ok,) = msg.sender.call{value: w}("");
+        require(ok);
+    }
+
     function onTokenTransfer(address, address, uint256) external {
         _fireCallback();
     }
@@ -495,8 +502,10 @@ contract Engine is IUnlockCallback, ITokenCallback {
             (bool ok,) = to.call{value: a}("");
             require(ok);
         } else {
+            uint256 v = (Currency.unwrap(c) == R.face() && NativeFace(payable(R.face())).kind() == 3) ? a : 0;
+            if (v > address(this).balance) v = address(this).balance;
             (bool ok, bytes memory r) =
-                Currency.unwrap(c).call(abi.encodeWithSelector(HToken.transfer.selector, to, a));
+                Currency.unwrap(c).call{value: v}(abi.encodeWithSelector(HToken.transfer.selector, to, a));
             require(ok && (r.length == 0 || (r.length >= 32 && abi.decode(r, (bool)))), "tx");
         }
     }

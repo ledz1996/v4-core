@@ -1,8 +1,8 @@
 # surface-map (cycle 47): RESULT
 
-No break of the four invariants was found or claimed; this unit mapped the math/EVM-sensitivity surface (86 annotated sites, 30 unchecked blocks, opcode histogram of the 24009-byte runtime), built and verified a 72-function probe (37,769 differential eth_calls, 0 mismatches, 10 planted-fault controls all caught) and extracted the PoolManager runtime at scratch address 0x5FbDB2315678afecb367f032d93F642f64180aa3 (owner = slot 0).
+No break of the four invariants on unmodified src/ was found or claimed. Cycle-47 rerun reproduced every deliverable: sensitivity.json (86 sites, 30 unchecked blocks), opcode histogram of the 24009-byte runtime, 72-function SrcProbe (37,769 differential eth_calls, 0 mismatches, 10 planted faults caught), five mulDiv IR clones (100000 cases each, 0 mismatches, 3 planted faults caught), PoolManager runtime at scratch address 0x5FbDB2315678afecb367f032d93F642f64180aa3 (owner = slot 0, value 0x...0c0de0).
 
-No candidates. One lead, six residuals.
+No candidates. No leads, six residuals.
 
 ## Deliverables
 * **sensitivity.json**: sensitivity.json (86 sites with src file:line, IR expression/function, operand sources and ranges, consumer, balance/price/delta/revert fed, why unchecked/wrapping is safe, engine sensitivity); results/ir/ir_sites.json (366 IR-level sites with enclosing IR function/dispatcher case); results/ir/opcode_counts.json + opcode_counts.asm (python opcode walk skipping PUSH data, CBOR trailer excluded)
@@ -35,12 +35,13 @@ No candidates. One lead, six residuals.
   * cases: ~400 per function, 0 mismatches; transient slot constants equal keccak256(name)-1 for Unlocked, NonzeroDeltaCount, ReservesOf, Currency
   * negative control: slot0Tick without sign extension: 202/400; balanceDelta amount1 unsigned: 196/400; calculateSwapFee without subtraction: 200/400; addDelta with widened bound: 5/400
 
+* **zero-liquidity paths of the SqrtPriceMath next-price functions (former lead L-01, closed)**
+  * method: source reachability (the only non-test callers of getNextSqrtPriceFromAmount1RoundingDown/Amount0RoundingUp are getNextSqrtPriceFromInput SqrtPriceMath.sol:147-148 and getNextSqrtPriceFromOutput :176-177, each behind the liquidity==0 guard :135-143 / :164-172; their only callers are SwapMath.sol:78,98) plus local eth_call through the probe
+  * cases: 8 eth_calls (p=77777614642888659436862116758996696582903814467, L=0, a=9, both flags): both entry points revert InvalidPriceOrLiquidity 0x4f2461b8; computeSwapStep with L=0 covered in the 400-case selftest, 0 mismatches (results/l01_check.json)
+  * negative control: the unguarded internal functions called directly in the same run return the unsafe values (p unchanged for Amount1RoundingDown add=false; 0 for Amount0RoundingUp add=true)
+
 ## Leads
-* **getNextSqrtPriceFromAmount1RoundingDown with liquidity 0 returns sqrtP unchanged (EVM div-by-zero = 0)** (src/libraries/SqrtPriceMath.sol:102-117 via UnsafeMath.divRoundingUp (UnsafeMath.sol:14))
-  * observed: probe eth_call (77777614642888659436862116758996696582903814467, 0, 9, add=false) returns the input price; the add branch reverts (checked division)
-  * expected: documented "should be checked externally"; mathematically undefined
-  * invariant: 2 (price would move without payment) if a swap path ever reached it with liquidity 0
-  * next step: prove with halmos/z3 that computeSwapStep never reaches getNextSqrtPriceFromOutput with liquidity==0 (SqrtPriceMath.sol:164-172 guard precedes it and the SwapMath L91 branch is taken when liquidity==0 because amountOut==0), or run a forge swap exact-out zero-for-one on a zero-liquidity range
+None. (L-01 of the earlier draft was closed above.)
 
 ## Residual
 * R-1: the PoolManager executes optimizer clones of FullMath/SqrtPriceMath code; only the five mulDiv clones were transcribed and checked. The remaining IR (swap loop, nextInitializedTick lsb inlining, modifyLiquidity inline updateTick) was read against the source by hand with no machine check; a differential against the deployed-at-scratch runtime is the next step (eth_call with a code override at the caller carrying an unlockCallback).
@@ -50,7 +51,13 @@ No candidates. One lead, six residuals.
 * R-5: Pool.swap loop gas (S-G-01) bounded analytically only (about 6,932 words at spacing 1 plus initialized ticks); no gas measurement was made.
 * R-6: eth_call batches with the 27 KB code override exceed anvil default 2 MB body limit above ~30 calls; other nodes were not tried (no external RPC used in this unit).
 
+
+## What was rebuilt and what was checked and kept (this run)
+* Rebuilt: tree/ re-copied (src identical to checkout, diff -r empty); forge build and every forge inspect artefact under results/ir/; opcode_counts; ir_sites.json; SrcProbe runtime/abi/selectors; anvil deployment, PoolManager runtime hex and owner slot read; selftest.json (seed 47, 37,769 calls); curl bodies and answers; README.md (73 rows, 0 diff); ir_clone_check.json (seed 47); sensitivity.json (regenerated, every line re-anchored against tree/src). Full log: raw/run_all.rerun.log.
+* Checked and kept: harness/SrcProbe.sol (read in full, imports src unchanged); python references (independent bigint models); ir_clone_check transcription spot-checked against fun_mulDiv_40430 in the new IR (inverse of 15625 recomputed and present); sensitivity text for Pool.swap, SwapMath, SqrtPriceMath, FullMath, Currency, CurrencyReserves/Delta, NonzeroDeltaCount, Lock, Hooks.callHook re-read against the source; residuals R-1..R-6.
+* Changed: L-01 closed (harness/l01_check.py, results/l01_check.json).
+
 ## Commands and seeds
 harness/run_all.sh (all steps); seeds: selftest.py --seed 47, ir_clone_check.py --seed 47; anvil 1.5.1-stable (b0a9dd9) --hardfork cancun on 127.0.0.1:18547/18548; forge 1.5.1-stable; solc 0.8.26 via foundry; no external network or RPC used
 
-Re-run: `bash harness/run_all.sh` from this directory.
+Re-run: `bash harness/run_all.sh` from this directory; then `anvil --port 18549 --hardfork cancun` and `python3 -I harness/l01_check.py http://127.0.0.1:18549`.
