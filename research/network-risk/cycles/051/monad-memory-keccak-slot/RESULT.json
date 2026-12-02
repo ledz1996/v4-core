@@ -1,0 +1,81 @@
+{
+ "unit": "monad-memory-keccak-slot",
+ "cycle": "051",
+ "summary": "No invariant break: on monad @2690448babbf the compiled memory path (touch_memory literal/register/fast-path forms, increase_memory_raw_v1/mip3, increase_capacity, sha3, mcopy, returndatacopy, call_impl, child return_to) yields exactly the EVM bytes at the CurrencyDelta slot keccak, the ERC-20 payout calldata/return/mload(0) and the hook returndatacopy/parse reads; z3 UNSAT on every reachable path, every negative control fires.",
+ "candidates": [],
+ "leads": [],
+ "monad_commit": "2690448babbf78f664611aa7c4382446ad1a174e",
+ "rebuilt_vs_kept": "Work directory did not exist at start; everything built in this run, nothing kept.",
+ "clean": [
+  {
+   "surface": "CurrencyDelta._computeSlot mstore(0)/mstore(0x20)/keccak(0,0x40) on Monad compiled path",
+   "method": "z3 port of touch_memory literal form + raw_v1/mip3 asm interpreter + sha3/expand_memory/increase_capacity vs byte-array EVM model",
+   "cases": "36 queries ({V1,MIP3}), all UNSAT (12 reachable, 24 unreachable keccak-expansion branches)",
+   "negativeControl": "increase_capacity without bzero: SAT x6; literal displacement +8: SAT x12"
+  },
+  {
+   "surface": "KECCAK256 generic off {0,0x20,0x40,fmp in [0x80,2^28)} x size {32,64,68}",
+   "method": "z3, 3 memory-size paths each",
+   "cases": "72 UNSAT",
+   "negativeControl": "nozero SAT (delta/mem)"
+  },
+  {
+   "surface": "MSTORE/MLOAD touch_memory literal and register forms",
+   "method": "z3 inductive step from arbitrary invariant state",
+   "cases": "48 queries UNSAT (V1 reg mstore realloc path UNSAT only region-split; 1 timeout each in main/split runs, cross-covered)",
+   "negativeControl": "nozero SAT x16; transcription mismatch for emitter.cpp:6346 read_size-32 and :6372 lit+8"
+  },
+  {
+   "surface": "touched_memory_size fast path",
+   "method": "z3, (rs0,rs) in {(32,32),(32,1),(1,1),(1,32)} with arbitrary growth",
+   "cases": "34 UNSAT",
+   "negativeControl": "fast-path bound off by 32: SAT x6"
+  },
+  {
+   "surface": "Currency.transfer CALL(fmp,68,0,32) calldata, child frame, return copy",
+   "method": "z3 call_impl memory steps + child scribble/return_to with and without child realloc",
+   "cases": "24 UNSAT",
+   "negativeControl": "return_to without bzero: SAT 12/12"
+  },
+  {
+   "surface": "Hooks.callHook returndatacopy(result+0x20,0,rds)",
+   "method": "z3 port of data.cpp:164-191",
+   "cases": "6 UNSAT",
+   "negativeControl": "nozero SAT on expansion paths"
+  },
+  {
+   "surface": "MCOPY std::memmove",
+   "method": "z3, sizes 32/64/68, overlap/non-overlap",
+   "cases": "36 UNSAT",
+   "negativeControl": "forward copy on overlap SAT 18/18; same domain correct memmove 0/18"
+  },
+  {
+   "surface": "is_bounded_by_bits<28> and big-endian word store (movbe, bswap_to_ymm)",
+   "method": "z3",
+   "cases": "5 UNSAT",
+   "negativeControl": "mask zero-extended SAT x3; vpermq imm 30 SAT"
+  },
+  {
+   "surface": "Port transcription (context.S, emitter.cpp, types.hpp, runtime .cpp/.hpp)",
+   "method": "operand-level re-render vs source lines",
+   "cases": "142 checks, 0 mismatches",
+   "negativeControl": "4 mutated copies (emitter.cpp 6372, 6346, 2323; context.S 82) each 1 mismatch"
+  }
+ ],
+ "residual": [
+  "libc memmove/copy_n/memcpy/aligned_alloc and the keccak primitive assumed spec-correct; only keccak input bytes checked",
+  "is_bounded AVX branch (vptest+vmovd) and register allocation/spill around touch_memory reviewed by reading only",
+  "child frame modelled as arbitrary writes in its region; grandchild chains and repeated reallocations not unrolled",
+  "MIP-3 8MB tx memory cap / liveness left to other units",
+  "keccak.hpp:32 Memory::Offset offset uninitialized when size==0 (zero-length read, not on src/ sites)"
+ ],
+ "commands": [
+  "python3 -I harness/transcription.py src/monad@2690448babbf",
+  "python3 -I harness/model.py",
+  "python3 -I harness/model.py mem --split",
+  "python3 -I harness/model.py fastpath bounded",
+  "python3 -I harness/model.py <check> --nc {fastpath32|nozero|memmove_fwd|memmove_ctl|litdisp|nochildzero|maskzx}",
+  "python3 -I harness/bswap.py [--nc perm]"
+ ],
+ "result_md": "# Cycle 051 / monad-memory-keccak-slot: RESULT\n\n**No invariant break found.** On Monad's compiled memory path (monad @2690448babbf), the bytes that KECCAK256 hashes at the delta-slot site, the ERC-20 payout calldata, its return copy and `mload(0)`, and the hook-return copy and parse reads all match a byte-array EVM memory model. This holds for every expansion and reallocation path. z3 gives UNSAT on every reachable path. Every planted fault returns SAT or a transcription mismatch.\n\n## Earlier material in the work directory\nThe directory did not exist when this run started, so there was no earlier draft to check. Everything here was built in this run. Nothing was kept from earlier cycles. Cycle 050's directory was used only to find the monad commit id.\n\n## Source fetched (untrusted data, never executed)\n- `git clone --filter=blob:none --no-checkout https://github.com/category-labs/monad.git`, then sparse checkout of `2690448babbf78f664611aa7c4382446ad1a174e` (commit message \"snapshot: halve the load flush threshold, add --load-buffer-size\").\n- Files kept in `src/monad@2690448babbf/category/`:\n  - `vm/compiler/ir/x86/emitter.{cpp,hpp}`\n  - `vm/runtime/*` (memory.hpp, keccak.hpp, types.hpp, context.S, context.cpp, call.cpp, data.cpp, \u2026)\n  - `core/runtime/non_temporal_memory.hpp`\n  - `vm/vm.cpp`\n- The `.git` directory was deleted afterwards.\n\n## src/ sites, from the compiler output of this checkout\n`harness/sol/Sites.sol` wraps the library code at these sites. It was compiled with solc 0.8.26 using via-ir, 44444444 optimizer runs and cancun; the assembly is in `results/sites.asm`.\n\n| Site | Opcode sequence |\n|---|---|\n| `CurrencyDelta._computeSlot` (CurrencyDelta.sol:10-15) | `MSTORE(0x00, and(t,mask))`, `MSTORE(0x20, and(c,mask))`, `KECCAK256(0x00, 0x40)` |\n| `Currency.transfer` ERC-20 branch (Currency.sol:60-73) | `MSTORE(fmp, sel)`, `MSTORE(fmp+4, to)`, `MSTORE(fmp+0x24, amt)`, `CALL(gas, cur, 0, fmp, 0x44, 0, 0x20)`, `MLOAD(0)`, then 3 cleanup `MSTORE`s at fmp, fmp+0x20, fmp+0x40 |\n| `Hooks.callHook` (Hooks.sol:140-149) | `RETURNDATACOPY(result+0x20, 0, rds)` |\n\nNo MCOPY appears at these sites.\n\n## Monad mechanism: what was read, ported and checked\n- **Ops through `call_runtime`.** KECCAK256, MCOPY, RETURNDATACOPY and CALL all go through `call_runtime` (emitter.hpp:409, 504, 449, 546):\n  - `runtime::sha3` (keccak.hpp:28-46)\n  - `mcopy` (memory.hpp:55-70), which calls `std::memmove`\n  - `returndatacopy` (data.cpp:164-191)\n  - `call_impl` (call.cpp:57-193)\n- **Ops compiled inline.** MLOAD and MSTORE go through `Emitter::touch_memory` (emitter.cpp:6277-6383), which has three forms:\n  - a literal form (`cmp dword [rbx+size], read_end; jae; mov rdi, read_end`)\n  - a register form (`lea rdi,[rax+read_size]; cmp; jae`, then `add rax,[rbx+memory_data]`)\n  - a fast path keyed on `touched_memory_size`\n- **Expansion** is `monad_vm_runtime_increase_memory_raw_{v1,mip3}` (context.S:36-200) plus `monad_vm_runtime_increase_capacity` (context.cpp:47-76):\n  - copies `old_total` bytes into a new buffer\n  - zeroes the new buffer up to `2*new_total`\n  - repoints `memory.data`\n- **Sub-call memory.**\n  - The child starts at `data+size` (call.cpp:171-173).\n  - `return_to` zeroes the child's region and repoints the parent after a reallocation (types.hpp:357-378).\n  - `return_to` runs on every exit path (vm.cpp:91, 129).\n  - The output buffer is a `malloc` copy (context.cpp:190-243).\n- **Bound check.** `is_bounded_by_bits<28>` (emitter.cpp:6197-6275) and the big-endian word store/load (emitter.cpp:2305-2385).\n\n## Method\n- **`harness/port.py`.** Each ported asm instruction is an operand tuple with its file and line.\n  - `context.S` raw_v1 and raw_mip3 are fully ported, together with the `#define` displacements and the `static_assert` offsets in types.hpp.\n  - `touch_memory` is ported in all its emitted forms.\n  - The `is_bounded` branches, the bswap/movbe code and the C++ runtime lines are cited.\n- **`harness/transcription.py`.** An operand-level transcription check: it renders every tuple, compares it with the cited source lines (ignoring whitespace) and verifies the operand tokens. Result: 142 checks, 0 mismatches.\n- **`harness/model.py`.** A z3 model (z3 4.12.6) with:\n  - a mini x86 interpreter (32-bit writes zero-extend; CF/ZF/SF flags) that runs the ported raw_v1 and raw_mip3 code\n  - C++ ports of `expand_memory`, `get_memory_offset`, `increase_capacity`, sha3, mcopy, returndatacopy, `call_impl`'s memory steps, and the child-frame effect (with and without child reallocation)\n- **Reference and invariant.** The reference is a byte-array EVM memory model: bytes beyond the size are zero, and the size grows to `ceil32(end)`. The invariant compared is:\n  - frame size equals EVM msize\n  - parent offset unchanged\n  - for every j < capacity, `buf[P+j] == evm[j]` (so bytes in `[size, capacity)` stay zero)\n  - capacity \u2265 size\n- **Initial state.** Fully symbolic:\n  - memory bytes and size Se (word-aligned, \u2264 2^28)\n  - capacity \u2265 Se\n  - parent total P \u2264 2^26\n  - an arbitrary junk buffer beyond capacity\n- **Memory-size states.** Each op forks into three paths:\n  - size \u2265 off+size (no expansion)\n  - expansion within capacity\n  - expansion with reallocation\n- **Gas.** By default `GAS_FREE` drops the nonlinear gas conditions on continuing paths. This only enlarges the set of states checked, so it cannot hide a counterexample (UNSAT stays valid).\n\n## Results (UNSAT = no counterexample)\n| Surface | Domain | Result |\n|---|---|---|\n| Delta-slot sequence `mstore(0,t); mstore(0x20,c); keccak(0,0x40)` | All feasible touch paths (infeasible ones pruned) \u00d7 keccak expansion paths \u00d7 {V1, MIP3}. Checks: hashed bytes == `be(t)\u2016be(c)`, == EVM bytes, invariant holds | 36 queries, all UNSAT: 12 on reachable paths. The other 24 are keccak expansion branches that cannot be reached once two MSTOREs have made size \u2265 0x40. |\n| KECCAK256 generic | off \u2208 {0, 0x20, 0x40, symbolic fmp \u2208 [0x80, 2^28)} \u00d7 size \u2208 {32, 64, 68} \u00d7 3 paths \u00d7 {V1, MIP3} | 72 UNSAT |\n| MSTORE/MLOAD literal form | off \u2208 {0, 0x20, 0x40} \u00d7 3 paths \u00d7 {V1, MIP3} | all UNSAT |\n| MSTORE/MLOAD register form | symbolic off \u2208 [0x80, 2^28), which covers fmp, fmp+4, fmp+36, fmp+0x20, fmp+0x40 and result+0x20/0x40/0x60. Checks address == data+off, bytes, invariant | all UNSAT. V1 MSTORE path2 hit the 600 s timeout as one query but is UNSAT when split into 3 byte regions (`run_mem_split.log`). V1 path0 is UNSAT as one query (545 s). |\n| `touched_memory_size` fast path | (rs0, rs) \u2208 {(32,32), (32,1), (1,1), (1,32)}, arbitrary growth between touches. Checks [off, off+rs) \u2264 size and size == msize | 34 UNSAT (`run_fastpath_bounded.log`) |\n| CALL payout `call(...,fmp,68,0,32)` | calldata bytes == EVM [fmp, fmp+68); after the child (scribble + return_to, with/without child reallocation) and the copy of min(32, L \u2264 64) bytes to 0: invariant holds | 24 UNSAT |\n| RETURNDATACOPY(result+0x20, 0, rds) | rds \u2208 (0, 0x80], symbolic result | 6 UNSAT |\n| MCOPY / memmove | size {32, 64, 68} \u00d7 overlap/non-overlap \u00d7 3 paths \u00d7 {V1, MIP3}, dst and src < 2^16 | 36 UNSAT |\n| `is_bounded_by_bits<28>` | Live-reg, non-live-reg and stack branches; imm32 mask sign extension | 3 UNSAT |\n| Big-endian word store | movbe loop and `bswap_to_ymm` (vpermq 27 + vpshufb table) == EVM byte order | UNSAT \u00d72 |\n\nTotals:\n- `run_main.log`: 259 queries, 258 UNSAT, 1 timeout (covered by the split run).\n- `run_mem_split.log`: 96 queries, 95 UNSAT, 1 timeout (covered by the main run's UNSAT for the same path).\n- `run_fastpath_bounded.log`: 37 UNSAT.\n\n## Negative controls (each one fires)\n| Planted fault | Same check returns |\n|---|---|\n| Fast-path bound off by 32 (`touched+32 >= read_size`) | SAT \u00d76 (`nc_fastpath32.log`). Seen with rs0=1, rs=32: monad size < EVM msize. |\n| Expansion that does not zero new bytes (`increase_capacity` without bzero) | SAT \u00d76 on the delta slot (`nc_nozero_delta.log`) and SAT \u00d716 on mstore/mload (`nc_nozero_mem.log`) |\n| memmove copying forward on overlap | SAT 18/18 (`nc_memmove_fwd.log`). The same domain with correct memmove: 0/18 (`ctl_memmove_same_domain.log`). |\n| One displacement changed in a copy of emitter.cpp | Transcription mismatch in each case (`nc_transcription.log`): line 6372 `lit` \u2192 `lit + 8`; line 6346 `read_size` \u2192 `read_size - 32`; line 2323 vpermq 27 \u2192 30. Same for context.S line 82 `memory_size_offset` \u2192 `memory_capacity_offset`. |\n| Literal-form displacement +8 in the semantic port | SAT \u00d712 on the delta slot (`nc_litdisp.log`) |\n| Child `return_to` without bzero | `call return` SAT 12/12; calldata stays UNSAT (`nc_nochildzero.log`) |\n| `is_bounded` mask zero-extended instead of sign-extended | SAT \u00d73 (`nc_maskzx.log`) |\n| vpermq immediate 30 instead of 27 | `bswap_to_ymm` SAT (`bswap.log`) |\n\n## Not covered (read-only limits)\n- **libc.** `std::memmove`, `std::copy_n`, `memcpy` and `aligned_alloc` are taken to follow the C standard. The keccak256 primitive itself was not checked; only its input bytes were.\n- **Hand review only.** The is_bounded AVX branch (`vptest` + `vmovd eax`) was not modelled by z3.\n- **Register allocation.** The fast path relies on the stack element's register state; register allocation and spilling around `touch_memory` were reviewed by reading, not modelled:\n  - `release_volatile_general_reg`\n  - `spill_avx_reg_range(5)`\n  - the non-live `is_bounded` branch, which clobbers the element's registers but returns `rax`\n- **Child frame.** The child's own execution was modelled as arbitrary bytes inside its region. Grandchild chains and multiple reallocations were not unrolled.\n- **Not this lens.** The MIP-3 8 MB transaction memory cap and liveness were not examined; that belongs to another unit.\n- **Observation that is not a lead.** keccak.hpp:32 leaves `Memory::Offset offset;` uninitialized when size == 0, and line 44 still forms `data + *offset`. With length 0 no byte is read. The src/ sites use size 0x40, so this is not on a reachable path that matters.\n\n## Commands\nRun these from the work directory:\n```\npython3 -I harness/transcription.py src/monad@2690448babbf                       # 142 checks, 0 mismatches\npython3 -I harness/transcription.py src/monad@2690448babbf category/vm/compiler/ir/x86/emitter.cpp=results/nc/emitter_disp.cpp   # 1 mismatch (NC)\npython3 -I harness/model.py                       # all checks (~76 min, 1 core) -> results/run_main.log\npython3 -I harness/model.py mem --split           # region-split MSTORE queries\npython3 -I harness/model.py fastpath bounded\npython3 -I harness/model.py fastpath --nc fastpath32\npython3 -I harness/model.py delta --nc nozero ; python3 -I harness/model.py mem --nc nozero\npython3 -I harness/model.py mcopy --nc memmove_fwd ; python3 -I harness/model.py mcopy --nc memmove_ctl\npython3 -I harness/model.py delta --nc litdisp ; python3 -I harness/model.py call --nc nochildzero\npython3 -I harness/model.py bounded --nc maskzx ; python3 -I harness/bswap.py ; python3 -I harness/bswap.py --nc perm\n/root/.local/share/svm/0.8.26/solc-0.8.26 --via-ir --optimize --optimize-runs 44444444 --evm-version cancun --base-path /home/user/v4-core harness/sol/Sites.sol --asm   # run with cwd = harness/sol\n```\n- **Seeds.** None; z3 results are deterministic.\n- **Monad commit.** `2690448babbf78f664611aa7c4382446ad1a174e`\n- **Housekeeping.** No forge tree was created, so there is no `tree*/out` or `tree*/cache` to delete.\n"
+}
