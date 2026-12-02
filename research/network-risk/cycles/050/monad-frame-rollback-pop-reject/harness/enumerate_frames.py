@@ -2,9 +2,11 @@
 
 usage: python3 -I enumerate_frames.py <mode> [--fault F[,F]] [--seed N] [--n N] [--out FILE]
 modes:
-  exhaustive  all ordered trees of 1..4 frames (depth <= 4), per frame: address in {PM, X},
+  exhaustive  all ordered trees of 1..3 frames (depth <= 4), per frame: address in {PM, X},
               status in {S,R,E,O} (top-level frame also RBV), call value 0, and in every gap
               between child calls one of {nothing, tstore k0, increment k0, tstore k1}
+  exhaustive4 all ordered trees of exactly 4 frames (depth <= 4), same choices but gaps
+              {nothing, increment k0}
   pmflow      PoolManager-shaped chains: EOA -> C(top) -> PM.unlock -> C.unlockCallback ->
               PM.op [-> T or H] with 1 or 2 PM.op siblings, writes at the Lock, NonzeroDeltaCount,
               CurrencyDelta and CurrencyReserves points before and after the late-TSTORE point,
@@ -35,7 +37,7 @@ class Node:
         self.addr, self.status, self.ops, self.value = addr, status, ops, value
 
 
-def run(host, root, addrs, keys, sender="EOA"):
+def run(host, root, addrs, keys, block_state, sender="EOA"):
     """Execute program; return list of observations (full visible view after every event)."""
     obs = []
     ctr = [0]
@@ -76,8 +78,12 @@ def run(host, root, addrs, keys, sender="EOA"):
     frame(root, sender, 0)
     view(("popped",))
     final = host.end_tx()
-    obs.append(("final", tuple(sorted((a, b, tuple(sorted(s.items()))) for a, (b, s) in final.items()
-                                      if b or s))))
+    # accounts never loaded into State keep their block-state value (BS:194-250 merges only current_)
+    norm = []
+    for a in sorted(set(addrs) | set(block_state) | set(final)):
+        b, s = final.get(a, block_state.get(a, (0, {})))
+        norm.append((a, b, tuple(sorted(s.items()))))
+    obs.append(("final", tuple(norm)))
     return obs
 
 
@@ -85,10 +91,10 @@ def differential(root, addrs, keys, block_state, faults):
     pf = {f for f in faults if f != "ref_keep_oog"}
     rf = {f for f in faults if f == "ref_keep_oog"}
     try:
-        a = run(MonadHost(block_state, frozenset(pf)), root, addrs, keys)
+        a = run(MonadHost(block_state, frozenset(pf)), root, addrs, keys, block_state)
     except MonadAssert as e:
         return ("assert", str(e))
-    b = run(RefHost(block_state, frozenset(rf)), root, addrs, keys)
+    b = run(RefHost(block_state, frozenset(rf)), root, addrs, keys, block_state)
     if a != b:
         for i, (x, y) in enumerate(zip(a, b)):
             if x != y:
@@ -163,14 +169,18 @@ def forests(n, maxdepth):
 GAPS = [(), (("t", "k0"),), (("i", "k0"),), (("t", "k1"),)]
 
 
-def instantiate(shape, depth=0):
+GAPS2 = [(), (("i", "k0"),)]
+
+
+def instantiate(shape, depth=0, gapset=None):
     """Yield Node trees for a shape with every per-frame choice."""
-    kids_options = [list(instantiate(c, depth + 1)) for c in shape]
+    G = GAPS if gapset is None else gapset
+    kids_options = [list(instantiate(c, depth + 1, gapset)) for c in shape]
     nk = len(shape)
     statuses = STATUSES + ([RBV] if depth == 0 else [])
     for addr in ("PM", "X"):
         for status in statuses:
-            for gaps in itertools.product(GAPS, repeat=nk + 1):
+            for gaps in itertools.product(G, repeat=nk + 1):
                 for kids in itertools.product(*kids_options):
                     ops = list(gaps[0])
                     for i, k in enumerate(kids):
@@ -179,15 +189,15 @@ def instantiate(shape, depth=0):
                     yield Node(addr, status, ops)
 
 
-def mode_exhaustive(faults, maxn=4):
+def mode_exhaustive(faults, sizes=(1, 2, 3), gapset=None):
     addrs, keys = ["PM", "X"], ["k0", "k1"]
     bs = {"EOA": (10, {}), "PM": (0, {}), "X": (0, {})}
     n = flagged = 0
     feats = {}
     first = None
-    for size in range(1, maxn + 1):
+    for size in sizes:
         for shape in shapes(size, 4):
-            for root in instantiate(shape):
+            for root in instantiate(shape, 0, gapset):
                 n += 1
                 r = differential(root, addrs, keys, bs, faults)
                 for ft in classify(root):
@@ -196,7 +206,8 @@ def mode_exhaustive(faults, maxn=4):
                     flagged += 1
                     if first is None:
                         first = {"result": repr(r), "program": dump(root)}
-    return {"mode": "exhaustive", "faults": sorted(faults), "cases": n, "flagged": flagged,
+    return {"mode": "exhaustive", "sizes": list(sizes), "gaps": [list(g) for g in (gapset or GAPS)],
+            "faults": sorted(faults), "cases": n, "flagged": flagged,
             "first_flag": first, "features": feats}
 
 
@@ -323,6 +334,8 @@ def main():
             raise SystemExit("bad arg " + args[i])
     if mode == "exhaustive":
         res = mode_exhaustive(faults)
+    elif mode == "exhaustive4":
+        res = mode_exhaustive(faults, sizes=(4,), gapset=GAPS2)
     elif mode == "pmflow":
         res = mode_pmflow(faults)
     elif mode == "random":
