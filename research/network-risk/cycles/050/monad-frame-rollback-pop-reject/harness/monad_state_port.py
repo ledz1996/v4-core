@@ -87,13 +87,13 @@ class VersionStack:
                     and self.stack_[size - 2][0] + 1 == self.stack_[size - 1][0]):
                 self.stack_[size - 2] = (self.stack_[size - 2][0], self.stack_[size - 1][1])  # VS:90
                 self.stack_.pop()  # VS:91
-            else:
+            elif "accept_norelabel" not in self.faults:
                 self.stack_[-1] = (version - 1, self.stack_[-1][1])  # VS:94
 
     def pop_reject(self, version):  # VS:99-111
         massert(version, "VS:101")
         massert(len(self.stack_), "VS:104")
-        if version == self.stack_[-1][0]:
+        if version == self.stack_[-1][0] or "vs_reject_always" in self.faults:  # fault is inert: see RESULT.md
             self.stack_.pop()  # VS:107
         return len(self.stack_) == 0  # VS:110
 

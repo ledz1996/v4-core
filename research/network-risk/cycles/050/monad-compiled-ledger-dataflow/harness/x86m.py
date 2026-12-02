@@ -225,11 +225,14 @@ class Machine:
 
     def _arith(self, a, b, cin, sub, bits):
         if sub:
-            wide = ZeroExt(1, a) - ZeroExt(1, b) - ZeroExt(bits, cin)
+            # a - b - cin == a + ~b + (1 - cin) (mod 2^bits); borrow (CF) == NOT carry-out of that sum (SDM SUB/SBB)
+            wide = ZeroExt(1, a) + ZeroExt(1, ~b) + ZeroExt(bits, ~cin)
+            res = Extract(bits - 1, 0, wide)
+            self.cf = ~Extract(bits, bits, wide)
         else:
             wide = ZeroExt(1, a) + ZeroExt(1, b) + ZeroExt(bits, cin)
-        res = Extract(bits - 1, 0, wide)
-        self.cf = Extract(bits, bits, wide)
+            res = Extract(bits - 1, 0, wide)
+            self.cf = Extract(bits, bits, wide)
         self.zf = b2bv(res == 0)
         self.sf = Extract(bits - 1, bits - 1, res)
         return res
@@ -466,3 +469,55 @@ def limbs(v):
 
 def cat(ls):
     return Concat(ls[3], ls[2], ls[1], ls[0])
+
+
+# ---------------------------------------------------------------------------------------- branches (added for
+# is_bounded_by_bits): a taken jump is recorded as a path condition, execution continues on the fall-through path
+def _test(self, a, b):
+    self._ins("test")
+    w = self.width(a) if not isinstance(a, str) else 64
+    r = self.val(a, w) & self.val(b, w)
+    self.cf = BitVecVal(0, 1)
+    self.of = BitVecVal(0, 1)
+    self.zf = b2bv(r == 0)
+    self.sf = Extract(w - 1, w - 1, r)
+
+
+def _vptest(self, a, b):
+    self._ins("vptest")
+    x, y = self._src(a, 256), self._src(b, 256)
+    self.zf = b2bv((x & y) == 0)
+    self.cf = b2bv((~x & y) == 0)
+    self.sf = BitVecVal(0, 1)
+    self.of = BitVecVal(0, 1)
+
+
+def _jnz(self, label):
+    self._ins("jnz")
+    self.branches.append((label, self.zf == 0))
+
+
+def _jmp(self, label):
+    self._ins("jmp")
+    self.branches.append((label, BoolVal(True)))
+
+
+def _vmovd_to_gpr(self, d, s):
+    self._ins("vmovd")
+    self.setr(R(d, 32) if isinstance(d, str) else d, Extract(31, 0, self.yget(s)))
+
+
+Machine.test = _test
+Machine.vptest = _vptest
+Machine.jnz = _jnz
+Machine.jmp = _jmp
+Machine.vmovd_to_gpr = _vmovd_to_gpr
+_init = Machine.__init__
+
+
+def _init2(self, faults=()):
+    _init(self, faults)
+    self.branches = []
+
+
+Machine.__init__ = _init2

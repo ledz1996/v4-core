@@ -14,7 +14,8 @@ modes:
   random      seeded random trees, up to 8 frames, depth <= 5, addresses {C, PM, T, H},
               keys {k0, k1}, tstore/increment/sstore ops, call values 0/1 (insufficient-balance
               path reachable)
-faults (negative controls): error_accept, transient_outside, vs_nomerge, dirty_noprop (port side),
+faults (negative controls): error_accept, transient_outside, vs_nomerge, dirty_noprop, accept_norelabel,
+  vs_reject_always (port side),
   ref_keep_oog (reference side)
 """
 import itertools
@@ -75,9 +76,17 @@ def run(host, root, addrs, keys, block_state, sender="EOA"):
         return st
 
     view(("start",))
-    frame(root, sender, 0)
+    try:
+        frame(root, sender, 0)
+    except MonadAssert as e:
+        e.partial = obs
+        raise
     view(("popped",))
-    final = host.end_tx()
+    try:
+        final = host.end_tx()
+    except MonadAssert as e:
+        e.partial = obs
+        raise
     # accounts never loaded into State keep their block-state value (BS:194-250 merges only current_)
     norm = []
     for a in sorted(set(addrs) | set(block_state) | set(final)):
@@ -93,6 +102,10 @@ def differential(root, addrs, keys, block_state, faults):
     try:
         a = run(MonadHost(block_state, frozenset(pf)), root, addrs, keys, block_state)
     except MonadAssert as e:
+        b = run(RefHost(block_state, frozenset(rf)), root, addrs, keys, block_state)
+        for i, (x, y) in enumerate(zip(e.partial, b)):
+            if x != y:
+                return ("diff_then_assert", str(e), i, x, y)
         return ("assert", str(e))
     b = run(RefHost(block_state, frozenset(rf)), root, addrs, keys, block_state)
     if a != b:
@@ -232,7 +245,7 @@ def pm_op(status, late, child):
     return Node("PM", status, ops)
 
 
-def mode_pmflow(faults):
+def mode_pmflow(faults, limit=None):
     addrs, keys = ["C", "PM", "T", "H"], [LOCK, COUNT, CUR, RES, DELTA]
     bs = {"EOA": (10, {}), "C": (0, {}), "PM": (0, {}), "T": (0, {}), "H": (0, {})}
     n = flagged = 0
@@ -264,6 +277,11 @@ def mode_pmflow(faults):
                                 unlock = Node("PM", unlock_st, uops)
                                 root = Node("C", top_st, [("t", DELTA), ("c", unlock), ("i", COUNT)])
                                 n += 1
+                                if limit is not None and n > limit:
+                                    n -= 1
+                                    return {"mode": "pmflow", "faults": sorted(faults), "cases": n,
+                                            "flagged": flagged, "first_flag": first,
+                                            "features": feats, "limit": limit}
                                 r = differential(root, addrs, keys, bs, faults)
                                 for ft in classify(root):
                                     feats[str(ft)] = feats.get(str(ft), 0) + 1
@@ -337,7 +355,7 @@ def main():
     elif mode == "exhaustive4":
         res = mode_exhaustive(faults, sizes=(4,), gapset=GAPS2)
     elif mode == "pmflow":
-        res = mode_pmflow(faults)
+        res = mode_pmflow(faults, count if "--n" in args else None)
     elif mode == "random":
         res = mode_random(faults, seed, count)
     else:
